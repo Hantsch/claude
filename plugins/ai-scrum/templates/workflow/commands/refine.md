@@ -33,18 +33,25 @@ cards of its story.
 - **The file** is `<asks>/<id>-<slug>.md`. The id is `A` plus three digits, one above the
   highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
   (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint` (the id, or
-  `none`), `holds` (`nothing`, or one line saying what waits for the answer), `created` (the
-  date). Body under fixed English headings, the text in `doc-language`: `# <title>` in one
-  line, `## Context` in at most three sentences, `## Task` (`decide`: the options, the first one
-  the recommendation; `do` and `look`: numbered steps and what to expect), `## Evidence` (paths
-  to screenshots or logs, or `none`) and `## Answer`, left empty — it is the user's.
+  `none`), `holds` (`nothing`, or one line saying what waits for the answer), `assumed: none`,
+  `created` (the date). Body under fixed English headings, the text in `doc-language`:
+  `# <title>` in one line, `## Context` in at most three sentences, `## Task`, `## Evidence`
+  (paths to screenshots or logs, one per line, or `none`) and `## Answer`, left empty — it is
+  the user's.
+- **`## Task` has a fixed shape**, because tools read the card too. `decide`: the options as a
+  numbered list, each `1. **Label**: explanation` — the label a short name, the explanation
+  what it brings and what it costs — and option 1 is the recommendation. `do` and `look`: the
+  numbered steps, then one line `Expect: <what the user should see when it worked>`, never as
+  a step of its own. `Expect:` stays English.
 - **A question's card:** `kind: decide`, `story: $1`, `sprint: none`,
   `holds: story $1 stays draft`. The question stays in `## Open Questions`, with the card's id
   at the end of its line (`→ A007`); a line that already names a card gets no second one.
-- **An answered card** has `status: answered` and the user's choice under `## Answer`. Act on
-  it (step 1), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card
+- **An answered card** has `status: answered` and the answer under `## Answer`: its first line
+  is the choice — the option's number and label (`1. CSV only`) for a `decide`, `Done` for a
+  `do` or `look` — every further line a note, and an answer in neither shape is free text. Act
+  on it (step 1), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card
   that was never committed: a plain move). An answer given in the chat is written into the
-  card's `## Answer` first and handled the same way.
+  card's `## Answer` first, in that shape, and handled the same way.
 
 ## Steps
 
@@ -55,7 +62,8 @@ cards of its story.
    listed under `## Context to read before coding` in the profile — a plan that violates a
    guardrail is not a plan.
    **Answered cards first:** for every card in `<asks>` with `story: $1` and
-   `status: answered`, write the decision into the story under `## Decisions (Sprint)` as
+   `status: answered`, write the decision — the chosen option with its note — into the story
+   under `## Decisions (Sprint)` as
    `- **(User)** <short form of the question>: <decision> (A007)`, mark its entry under
    `## Open Questions` as `~~…~~ answered → Decisions (Sprint)` and close the card
    (`## Cards`). Such a decision is binding. An answer that is feedback rather than a choice

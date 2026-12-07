@@ -49,11 +49,15 @@ shows one). `review.md`, `testplan.md`, the roadmap and your reports name a card
 - **The file** is `<asks>/<id>-<slug>.md`. The id is `A` plus three digits, one above the
   highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
   (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint: $1`,
-  `holds` (`nothing`, or one line saying what waits for the answer), `created` (the date). Body
-  under fixed English headings, the text in `doc-language`: `# <title>` in one line,
-  `## Context` in at most three sentences, `## Task` (`decide`: the options, the first one the
-  recommendation; `do` and `look`: numbered steps and what to expect), `## Evidence` (paths to
-  screenshots or logs, or `none`) and `## Answer`, left empty — it is the user's.
+  `holds` (`nothing`, or one line saying what waits for the answer), `assumed: none`, `created`
+  (the date). Body under fixed English headings, the text in `doc-language`: `# <title>` in one
+  line, `## Context` in at most three sentences, `## Task`, `## Evidence` (paths to screenshots
+  or logs, one per line, or `none`) and `## Answer`, left empty — it is the user's.
+- **`## Task` has a fixed shape**, because tools read the card too. `decide`: the options as a
+  numbered list, each `1. **Label**: explanation` — the label a short name, the explanation
+  what it brings and what it costs — and option 1 is the recommendation. `do` and `look`: the
+  numbered steps, then one line `Expect: <what the user should see when it worked>`, never as
+  a step of its own. `Expect:` stays English.
 - **What becomes a card here:**
 
   | When | Card |
@@ -68,10 +72,12 @@ shows one). `review.md`, `testplan.md`, the roadmap and your reports name a card
   Build agents run one after another and write their own.
 - **One card per matter.** A line that already names its card gets no second one (resume), and
   an open card for the same matter is updated instead of doubled.
-- **An answered card** has `status: answered` and the user's choice under `## Answer`. Act on
-  it (phase 1a), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a
+- **An answered card** has `status: answered` and the answer under `## Answer`: its first line
+  is the choice — the option's number and label (`1. CSV only`) for a `decide`, `Done` for a
+  `do` or `look` — every further line a note, and an answer in neither shape is free text. Act
+  on it (phase 1a), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a
   card that was never committed: a plain move). An answer given in the chat is written into the
-  card's `## Answer` first and handled the same way.
+  card's `## Answer` first, in that shape, and handled the same way.
 - **`holds` changes nothing about the run.** Only an open question and a block hold work, exactly as
   before there were cards: the story stays `draft` or blocked. Every other card is `holds: nothing` — the
   sprint goes on, and the card tells the user what was left out or assumed.
@@ -235,7 +241,8 @@ Before any refine agent starts:
 **Answered cards first** (`## Cards`) — on every start of this command, a resume into a later
 phase included: every card in `<asks>` with `status: answered` whose `sprint` is `$1` or whose
 `story` is in the sprint list is acted on and closed before anything is asked or continued. A
-decision is recorded exactly as step 3 records an answer. Feedback is a fix in the
+decision — the chosen option with its note — is recorded exactly as step 3 records an answer.
+Feedback (free text, or a note under `Done`) is a fix in the
 story it names while that story is still open in this sprint — written into the story as a
 `(User)` line for its refine or build — otherwise a story draft
 (`<requirements>/_TEMPLATE.md`, `status: draft`) that the review links under its findings.
@@ -258,7 +265,8 @@ story it names while that story is still open in this sprint — written into th
 3. Write each answer into the affected story immediately: under `## Decisions (Sprint)` as
    `- **(User)** <short form of the question>: <decision>`, and mark the entry under
    `## Open Questions` as `~~…~~ answered → Decisions (Sprint)`. Then write the answer into
-   the card's `## Answer` and close the card.
+   the card's `## Answer` — the option's number and label in the first line, what the user
+   added below it — and close the card.
 4. Phase 1b starts only once every question asked has been answered and recorded.
 
 ## Phase 1b — Refine (all stories, in parallel)
@@ -566,7 +574,8 @@ story builds together.
 2b. **The sprint-end card** (`## Cards`). What now waits on the user to end the sprint is one
    `do` card, `story: none`: with `sprint-branch: true` the merge of the sprint branch into
    `branch-base`, with `false` the push of `branch-base`. Its steps are numbered — read
-   `<sprints>/done/$1/review.md`, then the merge or the push — and its context says in one
+   `<sprints>/done/$1/review.md`, then the merge or the push, then the `Expect:` line with
+   what the branch looks like afterwards — and its context says in one
    sentence what the sprint delivered and, if phase 2b left a merge blocker, that the merge
    waits for it. An open card for the same step from an earlier sprint is updated (`sprint: $1`,
    the new context) instead of a second one. It is written here so that it is in the review
@@ -696,8 +705,9 @@ roadmap check of step 1 says so in the roadmap's `## Stage`; you do not change t
    **A verdict `NO` or `UNVERIFIED` is also one card** (`## Cards`), `story: none`: its title
    is the verdict up to its first reason (`releasable: NO — <step>: <reason>`), `## Context`
    names what went red or did not run, `## Task` is what unblocks it — `do` with numbered steps
-   when one action does (a merge, a secret, a dry-run mode, the release job's first run),
-   `decide` when the user has to choose between ways out, the one you recommend first. The
+   and their `Expect:` line when one action does (a merge, a secret, a dry-run mode, the
+   release job's first run), `decide` when the user has to choose between ways out, the one
+   you recommend as option 1. The
    card is written, **not committed**: a commit after the check would move `HEAD` off the tree
    the verdict and its record name. It rides in the next commit that adds everything, and the
    final report marks it `(uncommitted)`. `yes` and `not tracked` write no card.

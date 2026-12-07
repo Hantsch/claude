@@ -477,13 +477,16 @@ Only in full mode, and only when no sprint runs this command (`<sprint>` is `-`,
 2. **A verdict `NO` becomes the new one:** `<asks>/<id>-<slug>.md`, the id `A` plus three
    digits, one above the highest in `<asks>/` and `<asks>/done/` together (`A001` first).
    Frontmatter: `id`, `kind`, `status: open`, `story: none`, `sprint: none`, `holds: nothing`,
-   `created` (the date). Body under fixed English headings, the text in `doc-language`:
-   `# releasable: NO — <step>: <reason>` (the verdict up to its first reason), `## Context` (at
-   most three sentences: the merge that was checked and what went red, with its first error
-   line), `## Task` (`kind: do`, numbered steps and what to expect, when one action unblocks
-   it; `kind: decide`, the options with the one you recommend first, when the user has to
-   choose between ways out), `## Evidence` (`none` — the step logs go with `<work>`) and
-   `## Answer`, left empty: it is the user's. `yes` and `UNVERIFIED` write no card.
+   `assumed: none`, `created` (the date). Body under fixed English headings, the text in
+   `doc-language`: `# releasable: NO — <step>: <reason>` (the verdict up to its first reason),
+   `## Context` (at most three sentences: the merge that was checked and what went red, with
+   its first error line), `## Task` (`kind: do` when one action unblocks it: the numbered
+   steps, then one line `Expect: <what the user should see when it worked>`, never as a step
+   of its own; `kind: decide` when the user has to choose between ways out: the options as
+   `1. **Label**: explanation`, option 1 the one you recommend), `## Evidence` (`none` — the
+   step logs go with `<work>`) and `## Answer`, left empty: it is the user's. The shape of
+   `## Task` is fixed because tools read the card too, and `Expect:` stays English. `yes` and
+   `UNVERIFIED` write no card.
 3. **Written, never committed** — this command commits nothing. The report's last line names
    it: `card: A012 · <asks>/A012-<slug>.md (uncommitted)`.
 

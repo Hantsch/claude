@@ -71,10 +71,12 @@ becomes a tech-debt line or a story, never a paragraph in the roadmap.
 2b. **Answered cards.** What needs the user exists only as a card in `<asks>`
    (`<asks>/README.md` shows one); this mode writes none and closes the answered ones nobody
    else will. A card with `status: answered` whose `story` is `none` or done **and** whose
-   `sprint` is `none` or done is acted on here: a `do` or `look` card answered as done needs
-   nothing more; a decision stays in the card, which is its record, and is named in the
-   report; feedback becomes a story draft (as in `plan` step 3, `status: draft`), or one
-   tech-debt line when it is small and needs no decision. Then close the card:
+   `sprint` is `none` or done is acted on here, by the first line of its `## Answer`: a `do` or
+   `look` card answered `Done` with no note needs nothing more; a decision (`<n>. <label>`,
+   with its note) stays in the card, which is its record, and is named in the report; feedback
+   (free text, or a note under `Done`) becomes a story draft (as in `plan` step 3,
+   `status: draft`), or one tech-debt line when it is small and needs no decision. Then close
+   the card:
    `status: closed`, and `git mv` the file to `<asks>/done/` (a card that was never committed:
    a plain move). An answered card of an open story or a running sprint is left alone —
    `/refine`, `/build` and `/sprint` read those at their start.

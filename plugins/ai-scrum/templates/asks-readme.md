@@ -22,6 +22,7 @@ status: open
 story: 042
 sprint: none
 holds: story 042 stays draft
+assumed: none
 created: 2026-12-07
 ---
 
@@ -34,9 +35,9 @@ CSV, the import of the partner tool needs JSON.
 
 ## Task
 
-1. CSV only (recommended): covers the users the story names; JSON can follow as its own story.
-2. JSON only.
-3. Both, with a format switch in the dialog: about twice the work.
+1. **CSV only**: covers the users the story names; JSON can follow as its own story.
+2. **JSON only**: what the partner tool imports; the spreadsheet users get nothing.
+3. **Both, with a format switch in the dialog**: about twice the work.
 
 ## Evidence
 
@@ -54,29 +55,45 @@ none
 | `story` | the story the card belongs to, or `none` |
 | `sprint` | the sprint it came up in, or `none` |
 | `holds` | `nothing`, or one line saying what waits for your answer |
+| `assumed` | `none`, or the number of the option the work went on with (a `decide` card with `holds: nothing`) |
 | `created` | the date |
 
-The headings are fixed and English; the text under them follows `doc-language`.
+The headings are fixed and English, and so are the words `Expect:` and `Done`; the text follows
+`doc-language`.
 
 - `# <title>`: the request in one line.
 - `## Context`: at most three sentences.
 - `## Task`: what you are asked to do, by kind (below).
-- `## Evidence`: paths to screenshots or logs, or `none`.
-- `## Answer`: empty until you answer.
+- `## Evidence`: paths to screenshots or logs, one per line, or `none`.
+- `## Answer`: empty until you answer (below: "To answer a card").
 
 ## Three kinds
 
 | Kind | You are asked to | `## Task` holds |
 | --- | --- | --- |
-| `decide` | choose | the options; the first one is the recommendation |
-| `do` | do something by hand: a merge, a push, a setting, a signature | numbered steps and what to expect |
-| `look` | check something with your own eyes | numbered steps: what to open and what you should see |
+| `decide` | choose | the options, numbered, as `1. **Label**: explanation`; option 1 is the recommendation |
+| `do` | do something by hand: a merge, a push, a setting, a signature | numbered steps, then one line `Expect: <what you should see when it worked>` |
+| `look` | check something with your own eyes | numbered steps (what to open), then one line `Expect: <what you should see>` |
+
+An option's label is its short name, the words an answer repeats; the explanation says what it
+brings and what it costs. The `Expect:` line is not a step: it is how you tell that the steps
+worked.
+
+```
+## Task
+
+1. In `engine/`: `git push`
+2. Merge `dev` into `main`, push
+
+Expect: the deploy passes its engine check and runs through.
+```
 
 ## Does a card hold work?
 
 Not by default: `holds: nothing`. The work goes on with the recommendation, and the card says
-what was assumed, so you can overturn it; the correction then is a fix or a new story. Waiting
-costs more of your time than a correction does.
+what was assumed — `assumed: 1` names the option that was built — so you can overturn it; the
+correction then is a fix or a new story. Waiting costs more of your time than a correction
+does. A card that holds its work has `assumed: none`: nothing was built on a guess.
 
 A card holds work only when the matter is critical or decisive: hard or costly to undo, or
 something later stories build on (architecture, the data model, security, a public contract).
@@ -98,13 +115,24 @@ open ──► answered ──► closed (moved to done/)
 | `answered` | your answer is under `## Answer` | you |
 | `closed` | the answer was acted on; the file is in `done/` | the next command |
 
-**To answer a card:** write your choice, or free text, under `## Answer` and set
-`status: answered`. Leave the file where it is.
+**To answer a card:** write your answer under `## Answer` and set `status: answered`. Leave
+the file where it is. The first line is your choice: the option's number and label for a
+`decide` card, `Done` for a `do` or `look` card. Every further line is a note. An answer that
+is neither, such as another way out or something that did not work, is free text from the
+first line on.
+
+```
+## Answer
+
+1. CSV only
+JSON for the partner tool right after it, please: draft the story.
+```
 
 The next command that concerns the card reads the answer and acts on it: `/refine` and `/build`
 for their story, `/sprint` for its sprint and its stories, `/roadmap check` for every card no
 open story and no running sprint will pick up. A decision goes into the story's
-`## Decisions (Sprint)`; feedback becomes a fix in the work that is running, or a new story
+`## Decisions (Sprint)`, its note with it; feedback (a note under `Done`, free text, or another
+option than the one in `assumed`) becomes a fix in the work that is running, or a new story
 draft. Then the command sets `status: closed` and moves the card to `done/` with `git mv`. In
 the clarification round of a sprint you can still answer in the chat: the answer is written
 into the card for you.

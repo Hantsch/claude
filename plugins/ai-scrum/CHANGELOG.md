@@ -15,7 +15,8 @@ is empty, so no version ever ships without notes.
 - **Cards: what waits on you is one small file in a list, not a sentence in a story, a review or
   the roadmap.** New folder `docs/asks/` (profile key `asks-path`) with one card per request:
   `A007-<slug>.md` with `kind` (`decide`, `do`, `look`), `status` (`open`, `answered`, `closed`),
-  `story`, `sprint`, `holds` and `created`, and the sections Context, Task, Evidence and Answer.
+  `story`, `sprint`, `holds`, `assumed` and `created`, and the sections Context, Task, Evidence
+  and Answer.
   `/refine` writes a `decide` card for every open question that keeps a story `draft`, `/build` a
   `look` or `do` card for every `manual residue` criterion, `/sprint` one for a blocked story, one
   for the merge or push that ends the sprint and one for a release verdict `NO` or `UNVERIFIED`,
@@ -23,7 +24,12 @@ is empty, so no version ever ships without notes.
   test plan name the card by its id; the roadmap's "Where we stand" shows the count of open cards
   with a link, and a sprint's final report lists them one line each. The format is in
   `docs/asks/README.md`.
-- **Commands read your answers.** Write your choice under `## Answer` and set
+- **A card has one shape, so a tool can show it and write your answer.** The options of a
+  `decide` card are `1. **Label**: explanation`, and option 1 is the recommendation. A `do` or
+  `look` card ends its numbered steps with one line `Expect: <what you should see>`. Where work
+  went on with one option, `assumed` names its number.
+- **Commands read your answers.** Write your answer under `## Answer` — first line the option's
+  number and label (`1. CSV only`) or `Done`, any note below it, or free text — and set
   `status: answered`: the next `/refine`, `/build` or `/sprint` that concerns the card, and
   `/roadmap check` for every other one, records a decision in the story's
   `## Decisions (Sprint)`, turns feedback into a fix or a new story draft, and moves the card to

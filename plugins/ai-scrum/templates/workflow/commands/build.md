@@ -32,13 +32,19 @@ deliverable agent.
   highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
   (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint` (the id the
   caller names, or `none`), `holds` (`nothing`, or one line saying what waits for the answer),
-  `created` (the date). Body under fixed English headings, the text in `doc-language`:
-  `# <title>` in one line, `## Context` in at most three sentences, `## Task` (`decide`: the
-  options, the first one the recommendation; `do` and `look`: numbered steps and what to
-  expect), `## Evidence` (paths to screenshots or logs, or `none`) and `## Answer`, left empty
-  — it is the user's.
-- **An answered card** has `status: answered` and the user's choice under `## Answer`. Act on
-  it, then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card that was
+  `assumed: none`, `created` (the date). Body under fixed English headings, the text in
+  `doc-language`: `# <title>` in one line, `## Context` in at most three sentences, `## Task`,
+  `## Evidence` (paths to screenshots or logs, one per line, or `none`) and `## Answer`, left
+  empty — it is the user's.
+- **`## Task` has a fixed shape**, because tools read the card too. `decide`: the options as a
+  numbered list, each `1. **Label**: explanation` — the label a short name, the explanation
+  what it brings and what it costs — and option 1 is the recommendation. `do` and `look`: the
+  numbered steps, then one line `Expect: <what the user should see when it worked>`, never as
+  a step of its own. `Expect:` stays English.
+- **An answered card** has `status: answered` and the answer under `## Answer`: its first line
+  is the choice — the option's number and label (`1. CSV only`) for a `decide`, `Done` for a
+  `do` or `look` — every further line a note, and an answer in neither shape is free text. Act
+  on it, then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card that was
   never committed: a plain move).
 - **A card holds nothing here.** A residue card is `holds: nothing`: the story is `done`
   without it, exactly as a `manual residue` line always was.
@@ -63,10 +69,11 @@ agents together. An untested criterion is worse than that, because nothing downs
 it: there is no manual acceptance round behind this command. Back to `/refine $1`.
 
 **Answered cards** (`## Cards`): for every card in `<asks>` with `story: $1` and
-`status: answered`, act before the first deliverable. A decision goes into the story under
-`## Decisions (Sprint)` as `- **(User)** <short form of the question>: <decision> (A007)` and
-binds this build; a plan that contradicts it is a plan gap — stop, back to `/refine $1`.
-Feedback is fixed in this build where it concerns one of the story's deliverables, otherwise it
+`status: answered`, act before the first deliverable. A decision — the chosen option with its
+note — goes into the story under `## Decisions (Sprint)` as
+`- **(User)** <short form of the question>: <decision> (A007)` and binds this build; a plan
+that contradicts it is a plan gap — stop, back to `/refine $1`. Feedback (free text, or a note
+under `Done`) is fixed in this build where it concerns one of the story's deliverables, otherwise it
 becomes a new story draft (`<requirements>/_TEMPLATE.md`, `status: draft`) named in your
 closing report. Then close the card.
 
@@ -434,8 +441,8 @@ finishes or quietly stops with nothing in the working tree to show for it.
 7b. **Every `manual residue` line gets its card** (`## Cards`): `look` when the user only has
     to check something with their own eyes, `do` when they have to do something first (sign,
     plug in, pay) — `story: $1`, `holds: nothing`. `## Context`: the criterion and the reason
-    it cannot be automated. `## Task`: the preparation, the numbered steps and the expected
-    result, concrete enough to walk without opening the story. `## Evidence`: the path of a
+    it cannot be automated. `## Task`: the preparation and the check as numbered steps, then the
+    expected result as the `Expect:` line, concrete enough to walk without opening the story. `## Evidence`: the path of a
     screenshot or log this build produced for the criterion, if one exists, else `none`. Name
     the card at the end of the residue's line (`… → A007`); a line that already names a card
     gets no second one.
