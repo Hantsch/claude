@@ -39,6 +39,7 @@ his projects. Later a connector lets a remote agent use the same control.
 | Push and merge | Stay the owner's click | existing rule |
 | Where cards live | Versioned in the project (`docs/asks/`), so the history is there when knowledge is condensed later | owner |
 | Does a card hold work | No by default: do first, change it if it does not fit. Only a critical or decisive matter holds work, because waiting costs the owner more time than a correction | owner |
+| Open questions of a story | Chosen at the go: "ask first" (the refine round puts them to the owner, as today) or "build first" (the agent takes its recommendation and records each assumption as a card) | owner |
 | Which criteria get a test | Proposed: section 5 | open |
 
 ## 3. The card
@@ -158,9 +159,9 @@ screenshots and brings the rest to the owner as cards.
 
 ## 10. Open points
 
-1. **Open questions of a story:** today they keep the story `draft` and are "never decided by an
-   agent". Does "do first" apply here too, so that a question that is not critical is answered
-   with the recommendation and recorded as a card the owner can overturn?
+1. **"Ask first" or "build first":** which one a run takes when the go names neither (proposed:
+   "ask first", today's behaviour), and whether a critical question holds its story in "build
+   first" too (proposed: yes, that story only).
 2. **Many unanswered cards:** whether they should slow new work at all. The owner prefers the
    work to go on.
 3. **How Scrum Control starts a run:** headless, or by opening a session the owner sees.
