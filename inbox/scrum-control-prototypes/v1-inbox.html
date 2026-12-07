@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrum Control inbox · 1 List and card</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="base.css">
+<script src="base.js"></script>
+</head>
+<body>
+<nav class="proto-nav"></nav>
+<main class="proto-stage">
+  <div class="win" id="win">
+    <div class="win-title">
+      <span class="win-icon"></span>Scrum Control
+      <span class="win-caption"><span>&#x2500;</span><span>&#x25A1;</span><span>&#x2715;</span></span>
+    </div>
+    <div class="app">
+      <div class="tabs" id="tabs"></div>
+      <div class="body" id="body"></div>
+    </div>
+  </div>
+
+  <aside class="proto-note">
+    <div>
+      <h2>What to judge</h2>
+      <ul>
+        <li>Is a card readable at a glance, without scrolling, at the window's real size (1080 × 720)?</li>
+        <li>Are the two cards that hold work unmistakable, in the list and in the tab bar from every tab?</li>
+        <li>Is one click or one key enough for the common answer?</li>
+        <li>Does it look like a tab of this app?</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Try</h2>
+      <ul>
+        <li>2 picks the second option of the first card. Z takes it back.</li>
+        <li>↓ and ↑ (or J and K) move between cards.</li>
+        <li>Open the "Does the new minimap read well?" card, tick steps with 1 and 2, E for the screenshot.</li>
+        <li>N, type a note, Esc, then 1 or Enter.</li>
+        <li>Later, Discuss, then the Later and Answered lists.</li>
+        <li>Switch to Projects: the counts stay in the tab bar.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script>
+(() => {
+  'use strict'
+
+  const KINDS = [['', 'All'], ['decide', 'Decide'], ['do', 'Do'], ['look', 'Look']]
+  const VIEWS = { open: 'Open', later: 'Later', answered: 'Answered' }
+  const EMPTY = {
+    open: 'Nothing waits on you.',
+    later: 'Nothing snoozed. Later hides a card in the app only, until tomorrow.',
+    answered: 'No answered card. An answered card stays here until the next workflow command closes it.',
+  }
+
+  const state = { tab: 'inbox', view: 'open', project: '', kind: '', holdsOnly: false, selected: null, index: 0 }
+  const tabsElement = document.getElementById('tabs')
+  const bodyElement = document.getElementById('body')
+
+  const source = view => (view === 'open' ? SC.open() : view === 'later' ? SC.later() : SC.answered())
+  const visible = () => source(state.view).filter(card =>
+    (!state.project || card.project === state.project) &&
+    (!state.kind || card.kind === state.kind) &&
+    (!state.holdsOnly || card.holds))
+  const filtered = () => state.project !== '' || state.kind !== '' || state.holdsOnly
+  const current = () => SC.byKey(state.selected)
+
+  function renderTabs() {
+    const projects = [...new Set(SC.cards.map(card => card.project))].sort()
+    // The project filter sits in the tab bar, where the Sessions tab has its own.
+    tabsElement.innerHTML = SC.tabsHtml(state.tab, state.tab !== 'inbox' ? '' : `<select id="project" aria-label="Project">
+        <option value="">all projects</option>
+        ${projects.map(name => `<option value="${SC.esc(name)}"${state.project === name ? ' selected' : ''}>${SC.esc(name)}</option>`).join('')}
+      </select>`)
+  }
+
+  function rowHtml(card) {
+    const answered = card.status === 'answered'
+    const where = [`<span>${SC.esc(card.project)}</span>`]
+    if (card.holds && !answered) where.push(`<span class="holds-mark">⚠ ${SC.esc(card.holds)}</span>`)
+    else {
+      if (card.story) where.push(`<span class="faint">story ${SC.esc(card.story)}</span>`)
+      if (card.sprint) where.push(`<span class="faint">${SC.esc(card.sprint)}</span>`)
+    }
+    const marks = [
+      card.uncommitted ? '<span class="pv-badge" title="Not committed yet">uncommitted</span>' : '',
+      card.discussing ? '<span class="faint">in discussion</span>' : '',
+      card.evidence.some(item => item.image) ? '<span class="faint" title="Has a screenshot">▣ screenshot</span>' : '',
+    ].join('')
+    const tail = answered
+      ? `<span class="ok">✓</span><span class="answer">${SC.esc(card.answer.summary)}</span>
+         <button type="button" data-card="${SC.esc(card.key)}" data-act="undo">Undo</button>`
+      : state.view === 'later'
+        ? `${marks}<button type="button" data-card="${SC.esc(card.key)}" data-act="wake">Wake</button>`
+        : marks
+    return `<div class="ib-row${card.holds && !answered ? ' holds' : ''}${card.key === state.selected ? ' selected' : ''}" data-row="${SC.esc(card.key)}" role="option" aria-selected="${card.key === state.selected}">
+      ${SC.kindChip(card)}
+      <span class="title">${SC.inline(card.title)}</span>
+      <span class="age" title="created ${SC.esc(card.created)}">${SC.age(card)}</span>
+      <span class="l2">${where.join('<span class="sep">·</span>')}${tail}</span>
+    </div>`
+  }
+
+  function listHtml(list) {
+    if (list.length === 0) {
+      return filtered() && source(state.view).length > 0
+        ? '<div class="empty">No card matches the filter.<br><br><button type="button" data-clear>Show all</button></div>'
+        : `<div class="empty">${EMPTY[state.view]}</div>`
+    }
+    if (state.view !== 'open') return list.map(rowHtml).join('')
+    const holding = list.filter(card => card.holds)
+    const rest = list.filter(card => !card.holds)
+    return (holding.length ? `<div class="ib-group holds">⚠ Holds work · ${holding.length}</div>${holding.map(rowHtml).join('')}` : '') +
+      (rest.length ? `<div class="ib-group">Work goes on · ${rest.length}<span class="hint">built with the recommendation</span></div>${rest.map(rowHtml).join('')}` : '')
+  }
+
+  function keysHtml(card) {
+    if (!card) return ''
+    const open = card.status === 'open'
+    const count = card.kind === 'decide' ? card.options.length : card.steps.length
+    const range = count > 1 ? `1–${count}` : '1'
+    return [
+      '<span><span class="kbd">↑</span><span class="kbd">↓</span> card</span>',
+      open ? `<span><span class="kbd">${range}</span> ${card.kind === 'decide' ? 'pick an option' : 'tick a step'}</span>` : '',
+      open ? `<span><span class="kbd">⏎</span> ${card.kind === 'decide' ? 'take the recommendation' : 'done'}</span>` : '',
+      open ? '<span><span class="kbd">N</span> note</span>' : '',
+      card.evidence.some(item => item.image) ? '<span><span class="kbd">E</span> evidence</span>' : '',
+      '<span><span class="kbd">Z</span> undo</span>',
+    ].join('')
+  }
+
+  function renderBody() {
+    if (state.tab !== 'inbox') {
+      bodyElement.innerHTML = SC.otherTabHtml(state.tab)
+      return
+    }
+    const list = visible()
+    const position = list.findIndex(card => card.key === state.selected)
+    // A card that left the list hands the selection to the one that took its place.
+    if (position < 0) state.selected = list.length ? list[Math.min(state.index, list.length - 1)].key : null
+    state.index = Math.max(0, list.findIndex(card => card.key === state.selected))
+    const card = current()
+    const counts = { open: SC.open().length, later: SC.later().length, answered: SC.answered().length }
+    const last = SC.lastHtml()
+
+    bodyElement.innerHTML = `
+      <div class="ib-list">
+        <div class="ib-head">
+          <div class="segmented" role="tablist" aria-label="Cards">
+            ${Object.entries(VIEWS).map(([id, label]) => `<button type="button" class="${state.view === id ? 'active' : ''}" data-view="${id}">${label}<span class="n">${counts[id]}</span></button>`).join('')}
+          </div>
+          <div class="ib-filters">
+            ${KINDS.map(([id, label]) => `<button type="button" class="${state.kind === id ? 'active' : ''}" data-kind="${id}">${label}</button>`).join('')}
+            <span class="spacer"></span>
+            <button type="button" class="ib-toggle${state.holdsOnly ? ' on' : ''}" data-holds aria-pressed="${state.holdsOnly}">⚠ Holds work only</button>
+          </div>
+        </div>
+        <div class="ib-rows" role="listbox" aria-label="${VIEWS[state.view]} cards">${listHtml(list)}</div>
+        <div class="ib-last${last ? '' : ' quiet'}">${last || '<span class="txt">Answers are written into the card file of the project. Nothing else is.</span>'}</div>
+      </div>
+      <div class="ib-pane">
+        ${card ? `<div class="ib-scroll">${SC.cardHtml(card, 'pane')}</div><div class="card-keys">${keysHtml(card)}</div>` : `<div class="empty" style="margin:auto">${list.length ? '' : 'No card selected.'}</div>`}
+      </div>`
+    const row = bodyElement.querySelector('.ib-row.selected')
+    if (row) row.scrollIntoView({ block: 'nearest' })
+  }
+
+  function render() {
+    // The note field keeps the focus over a redraw, as long as its card is still shown.
+    const field = document.activeElement
+    const refocus = field && field.matches && field.matches('[data-note]') ? state.selected : null
+    renderTabs()
+    renderBody()
+    if (refocus && refocus === state.selected) {
+      const again = bodyElement.querySelector('[data-note]')
+      if (again) {
+        again.focus()
+        again.setSelectionRange(again.value.length, again.value.length)
+      }
+    }
+  }
+
+  function select(card) {
+    if (!card) return
+    state.selected = card.key
+    render()
+  }
+
+  function show(view) {
+    state.view = view
+    state.selected = null
+    state.index = 0
+    render()
+  }
+
+  document.getElementById('win').addEventListener('click', event => {
+    const target = event.target
+    const tab = target.closest('[data-tab]')
+    if (tab) {
+      state.tab = tab.dataset.tab
+      return render()
+    }
+    if (target.closest('[data-holds-jump]')) {
+      state.tab = 'inbox'
+      state.holdsOnly = true
+      return show('open')
+    }
+    if (target.closest('[data-refresh]')) return SC.say('Refresh would re-read the cards of every project.')
+    const view = target.closest('[data-view]')
+    if (view) return show(view.dataset.view)
+    // A filter that hides the selected card selects the first one that is left.
+    const kind = target.closest('[data-kind]')
+    if (kind) {
+      state.kind = kind.dataset.kind
+      state.index = 0
+      return render()
+    }
+    if (target.closest('[data-holds]')) {
+      state.holdsOnly = !state.holdsOnly
+      state.index = 0
+      return render()
+    }
+    if (target.closest('[data-clear]')) {
+      Object.assign(state, { project: '', kind: '', holdsOnly: false })
+      return render()
+    }
+    const row = target.closest('[data-row]')
+    if (row && !target.closest('[data-act]')) select(SC.byKey(row.dataset.row))
+  })
+
+  tabsElement.addEventListener('change', event => {
+    if (event.target.id !== 'project') return
+    state.project = event.target.value
+    state.index = 0
+    render()
+  })
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (SC.closeOverlay()) event.preventDefault()
+      return
+    }
+    if (state.tab !== 'inbox' || SC.overlayOpen() || SC.typing(event.target)) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const list = visible()
+    const step = event.key === 'ArrowDown' || event.key === 'j' ? 1 : event.key === 'ArrowUp' || event.key === 'k' ? -1 : 0
+    if (step !== 0) {
+      event.preventDefault()
+      return select(list[Math.max(0, Math.min(list.length - 1, state.index + step))])
+    }
+    if (SC.cardKey(event, current())) event.preventDefault()
+  })
+
+  SC.wire(document.getElementById('win'))
+  SC.on(action => {
+    // An undone card shows up again where it can be seen.
+    if (action.type === 'undone' || action.type === 'woken') {
+      state.view = 'open'
+      state.selected = action.key
+    }
+    render()
+  })
+
+  SC.nav('v1-inbox.html')
+  // v1-inbox.html#Hantsch-MMO/A029 opens on that card.
+  const asked = SC.byKey(decodeURIComponent(location.hash.slice(1)))
+  if (asked) {
+    state.view = asked.status === 'answered' ? 'answered' : 'open'
+    state.selected = asked.key
+  }
+  render()
+})()
+</script>
+</body>
+</html>

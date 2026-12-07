@@ -33,6 +33,7 @@ his projects. Later a connector lets a remote agent use the same control.
 | Card format | Kind, context, task, evidence, answer (section 3) | owner |
 | Where cards are shown | Scrum Control first; a remote agent host later | owner |
 | Scrum Control | Control, not a dashboard ("heißt ja Control und nicht Dashboard") | owner |
+| Window, not tray | The owner uses the app as a window. Everything new is built for the main window; the tray popover gets no inbox. Removing the existing tray is not decided | owner |
 | Way of working | Chosen per order: direct (refine + build) or a sprint | owner |
 | Tests | Every story is tested in itself; the full test runs on demand after several stories | owner |
 | Order | ai-scrum first, then the app, then the connector | owner |
