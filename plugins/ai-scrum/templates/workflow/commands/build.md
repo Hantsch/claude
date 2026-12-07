@@ -18,7 +18,30 @@ Read `.claude/ai-scrum.md` first — paths, verify commands, acceptance policy,
 `changelog-path`, `changelog-style`, `commit-style`, `release-branch`, doc language and the
 files every agent must read before coding all come from there. If it is missing,
 stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first. Below, `<requirements>` means
-`requirements-path` from the profile.
+`requirements-path` from the profile, and `<asks>` means `asks-path`, the cards folder — a
+profile without that key uses `docs/asks`.
+
+## Cards
+
+What needs the user exists only as a **card**: one small file in `<asks>` (`<asks>/README.md`
+shows one). This command writes one per `manual residue` criterion (step 7b) and reads the
+answered cards of its story (`## Precondition`). You write and close them yourself, never a
+deliverable agent.
+
+- **The file** is `<asks>/<id>-<slug>.md`. The id is `A` plus three digits, one above the
+  highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
+  (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint` (the id the
+  caller names, or `none`), `holds` (`nothing`, or one line saying what waits for the answer),
+  `created` (the date). Body under fixed English headings, the text in `doc-language`:
+  `# <title>` in one line, `## Context` in at most three sentences, `## Task` (`decide`: the
+  options, the first one the recommendation; `do` and `look`: numbered steps and what to
+  expect), `## Evidence` (paths to screenshots or logs, or `none`) and `## Answer`, left empty
+  — it is the user's.
+- **An answered card** has `status: answered` and the user's choice under `## Answer`. Act on
+  it, then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card that was
+  never committed: a plain move).
+- **A card holds nothing here.** A residue card is `holds: nothing`: the story is `done`
+  without it, exactly as a `manual residue` line always was.
 
 ## Precondition
 
@@ -38,6 +61,14 @@ building around it is the most expensive mistake available here: the Ds all go g
 review finds the hole at the very end, and the fix cycle costs more than the implementation
 agents together. An untested criterion is worse than that, because nothing downstream catches
 it: there is no manual acceptance round behind this command. Back to `/refine $1`.
+
+**Answered cards** (`## Cards`): for every card in `<asks>` with `story: $1` and
+`status: answered`, act before the first deliverable. A decision goes into the story under
+`## Decisions (Sprint)` as `- **(User)** <short form of the question>: <decision> (A007)` and
+binds this build; a plan that contradicts it is a plan gap — stop, back to `/refine $1`.
+Feedback is fixed in this build where it concerns one of the story's deliverables, otherwise it
+becomes a new story draft (`<requirements>/_TEMPLATE.md`, `status: draft`) named in your
+closing report. Then close the card.
 
 ## Delegation rules
 
@@ -400,6 +431,14 @@ finishes or quietly stops with nothing in the working tree to show for it.
    real test names and paths, if a deliverable ended up placing one differently. Do not write
    a manual click list here; a human step is only ever a `manual residue` line with its
    reason.
+7b. **Every `manual residue` line gets its card** (`## Cards`): `look` when the user only has
+    to check something with their own eyes, `do` when they have to do something first (sign,
+    plug in, pay) — `story: $1`, `holds: nothing`. `## Context`: the criterion and the reason
+    it cannot be automated. `## Task`: the preparation, the numbered steps and the expected
+    result, concrete enough to walk without opening the story. `## Evidence`: the path of a
+    screenshot or log this build produced for the criterion, if one exists, else `none`. Name
+    the card at the end of the residue's line (`… → A007`); a line that already names a card
+    gets no second one.
 8. **Fill `## Done`:**
    - Short summary (2–5 lines): what was done.
    - **Change type**, exactly one line, machine-readable: `Change type: <type>` — `feat` (the
@@ -417,7 +456,7 @@ finishes or quietly stops with nothing in the working tree to show for it.
      the narrow one (with the `test-story` / `e2e-story` commands as actually run, or the
      full suites they fell back to) and, with `--full`, the full one; **the AC → test mapping
      as verified** (which criterion, which test, passed), every `manual residue` with its
-     reason, and open points or blockers.
+     reason and its card's id, and open points or blockers.
    - **Tier line**, exactly one, machine-readable: `tiers: D <n> / hard <h> · review
      default[+hard] · cycles <c> · agents <a>` — deliverables total and on the hard tier,
      which review stages ran, how many review-fix cycles, how many agents you dispatched in
@@ -485,6 +524,9 @@ finishes or quietly stops with nothing in the working tree to show for it.
   commit message. (Inside `/sprint` the orchestrator commits — see that command.)
 - **No stop after individual deliverables.** The whole story is pulled through in one go;
   the user accepts once at the end based on `## Done`, not after every `D`.
+- **What needs the user exists only as a card.** A manual residue is a card in `<asks>`, named
+  on its line in `## Acceptance Tests`. The Done section and your closing report may name a
+  card; they never carry the request itself.
 - Never weaken tests to go green. A red test is reported, not silenced. That now cuts both
   ways: the acceptance tests this story writes are the only check the criteria will ever get,
   so a test trimmed until it passes is not a shortcut — it is the story shipping unverified.

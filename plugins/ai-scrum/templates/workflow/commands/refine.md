@@ -16,12 +16,35 @@ Read `.claude/ai-scrum.md` first — it holds this project's paths, verify comma
 acceptance policy, doc language and the files every agent must read before coding.
 If it is missing, stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first.
 
-Below, `<requirements>` means `requirements-path` from the profile.
+Below, `<requirements>` means `requirements-path` from the profile, and `<asks>` means
+`asks-path`, the cards folder — a profile without that key uses `docs/asks`.
 
 ## Never use plan mode
 
 The plan goes **into the story file**, not into an external `.claude/plans/` file and not
 into memory. Everything has to be reviewable in the repository.
+
+## Cards
+
+What needs the user exists only as a **card**: one small file in `<asks>` (`<asks>/README.md`
+shows one). This command writes a `decide` card for every open question and reads the answered
+cards of its story.
+
+- **The file** is `<asks>/<id>-<slug>.md`. The id is `A` plus three digits, one above the
+  highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
+  (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint` (the id, or
+  `none`), `holds` (`nothing`, or one line saying what waits for the answer), `created` (the
+  date). Body under fixed English headings, the text in `doc-language`: `# <title>` in one
+  line, `## Context` in at most three sentences, `## Task` (`decide`: the options, the first one
+  the recommendation; `do` and `look`: numbered steps and what to expect), `## Evidence` (paths
+  to screenshots or logs, or `none`) and `## Answer`, left empty — it is the user's.
+- **A question's card:** `kind: decide`, `story: $1`, `sprint: none`,
+  `holds: story $1 stays draft`. The question stays in `## Open Questions`, with the card's id
+  at the end of its line (`→ A007`); a line that already names a card gets no second one.
+- **An answered card** has `status: answered` and the user's choice under `## Answer`. Act on
+  it (step 1), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a card
+  that was never committed: a plain move). An answer given in the chat is written into the
+  card's `## Answer` first and handled the same way.
 
 ## Steps
 
@@ -31,6 +54,13 @@ into memory. Everything has to be reviewable in the repository.
    as the scope needs. **Before planning**, additionally read `CLAUDE.md` and every file
    listed under `## Context to read before coding` in the profile — a plan that violates a
    guardrail is not a plan.
+   **Answered cards first:** for every card in `<asks>` with `story: $1` and
+   `status: answered`, write the decision into the story under `## Decisions (Sprint)` as
+   `- **(User)** <short form of the question>: <decision> (A007)`, mark its entry under
+   `## Open Questions` as `~~…~~ answered → Decisions (Sprint)` and close the card
+   (`## Cards`). Such a decision is binding. An answer that is feedback rather than a choice
+   goes into this refine where it concerns this story, otherwise into a new story draft
+   (`<requirements>/_TEMPLATE.md`, `status: draft`) that the hand-off names.
 
 2. **Triage — pick exactly ONE of three paths and tell the user which:**
    - **Trivial / mechanical / low risk** (a text or config fix, a clearly bounded
@@ -38,8 +68,10 @@ into memory. Everything has to be reviewable in the repository.
      here in this session, say GO." On GO, implement it like a normal task (then `/build`
      is not needed). This pushback is wanted, not optional.
    - **Unclear / gaps / ambiguous requirement:** fill `## Open Questions` with concrete
-     questions and ask the user (`AskUserQuestion` for real decisions). **Status stays
-     `draft`.** Only continue to step 3 once they are answered.
+     questions, write one `decide` card per question (`## Cards`) and ask the user
+     (`AskUserQuestion` for real decisions). **Status stays `draft`.** Only continue to step 3
+     once they are answered — each answer recorded and its card closed as in step 1. A
+     question still open when you stop keeps its card open: that is where the user finds it.
    - **Clear and ready:** continue to step 3.
 
 3. **Research (keep context small):** for code search and exploration call `Agent` with
@@ -239,12 +271,16 @@ into memory. Everything has to be reviewable in the repository.
    and do not silently drop the criterion.
 
 6. **Hand off:** summarise in **a few lines** what was refined and whether open questions
-   remain. Say: the plan is in the file, corrections welcome, then `/build $1` —
+   remain — those as a list of their cards, one line each (`A007 · decide · <title>`), not
+   retold. Say: the plan is in the file, corrections welcome, then `/build $1` —
    ideally in a **separate session**, while you keep refining here.
 
 ## Rules
 
 - All `## Open Questions` must be resolved before `status: ready`.
+- **What needs the user exists only as a card.** Every open question — from the triage or
+  from step 4 — has its `decide` card in `<asks>`, named on its line in `## Open Questions`.
+  The hand-off may name a card; it never carries the request itself.
 - **No `status: ready` while an acceptance criterion has no deliverable covering it** (step 5).
   `/build` re-checks this and sends the story back here.
 - **Acceptance is the test suite (P1)**, if `ac-tests-required: true`: no `status: ready`
@@ -260,7 +296,7 @@ into memory. Everything has to be reviewable in the repository.
   or deployment pipeline carries `Reference:` and the differences from it. No reference found =
   an open question to the user, not a fresh design (step 4).
 - Keep the plan skimmable — the user wants to iterate, not read every detail.
-- Do not commit, do not push. Refine only writes the story file.
+- Do not commit, do not push. Refine only writes the story file and the story's cards.
 - **Older story files** may use the previous German headings (`## Anforderung`,
   `## Akzeptanzkriterien`, `## Offene Fragen`, `## Modell-Hinweise`, `## Testplan
   (manuelle Abnahme)`). Treat them as equivalent to the English ones and keep the file's

@@ -36,7 +36,9 @@ exhausted. Anything found later is a **new** story, not a reopened one.
 2. **`/refine <id>`** (runs on Opus) triages:
    - **Trivial/mechanical** → no ceremony plan, direct handoff in the same session offered
      ("too small to refine, say GO").
-   - **Unclear** → `Open Questions` filled and put to you; status stays `draft`.
+   - **Unclear** → `Open Questions` filled and put to you; status stays `draft`. Each question
+     also waits as a card in the cards folder (`asks-path` in `.claude/ai-scrum.md`), where
+     you can answer it later.
    - **Clear** → **`Plan`** (precise, max. ~50 lines), **`Deliverables`** (small,
      individually acceptable pieces), **`Model Hints`** and **`Acceptance Tests`** — one line
      per acceptance criterion naming the automated test that will prove it — are written into
@@ -74,7 +76,7 @@ exhausted. Anything found later is a **new** story, not a reopened one.
 `Deliverables` · `Model Hints` · `Acceptance Tests` · `Done`.
 
 `Decisions (Sprint)` records what the user decided during a sprint; `/sprint`'s clarification
-round and `/refine` inside a sprint fill it.
+round and `/refine` inside a sprint fill it. The answer of a card lands there too.
 
 Stories written before the test mapping existed carry `Test Plan (manual acceptance)` in place
 of `Acceptance Tests` — the commands treat it as equivalent and do not restructure the file.
