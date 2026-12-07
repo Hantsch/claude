@@ -26,8 +26,8 @@ is empty, so no version ever ships without notes.
   `docs/asks/README.md`.
 - **A card has one shape, so a tool can show it and write your answer.** The options of a
   `decide` card are `1. **Label**: explanation`, and option 1 is the recommendation. A `do` or
-  `look` card ends its numbered steps with one line `Expect: <what you should see>`. Where work
-  went on with one option, `assumed` names its number.
+  `look` card ends its numbered steps with one line that starts with `Expect:` and says what
+  you should see. Where work went on with one option, `assumed` names its number.
 - **Commands read your answers.** Write your answer under `## Answer` — first line the option's
   number and label (`1. CSV only`) or `Done`, any note below it, or free text — and set
   `status: answered`: the next `/refine`, `/build` or `/sprint` that concerns the card, and
