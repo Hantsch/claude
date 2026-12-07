@@ -119,6 +119,11 @@ you open a pane, press Refresh or save a setting:
 - each open story's frontmatter (`kind: debt` counts as tech debt), its `## Deliverables`
   checkboxes, and its `## Requirement` and `## Acceptance Criteria` for the unfolded title;
 - the listings of `<sprints>/done` and `<requirements>/done` for the done counts;
+- the cards ai-scrum writes for what waits on you (ai-scrum after 4.14), in the profile's
+  `asks-path` (`docs/asks` without the key): of each `A<NNN>-….md` outside `done/` the
+  frontmatter, the title and the sections Context, Task, Evidence and Answer, the title of its
+  story (from `<requirements>/done/` when the story is done), and the listing of `done/` for the
+  count of closed cards. They are read, not shown (see "Known gaps");
 - `<requirements>/done/INDEX.md`, whose `- NNN — …` lines count the stories done, and the newest
   `<architecture-path>/<YYYY-MM-DD>-solution-review.md`, whose `date` and `stories-done` that count is
   measured against (no review yet: all of them, "never reviewed"); and whether
@@ -160,6 +165,9 @@ Mods draw in the Claude Code terminal, the desktop app's local sessions and the 
 
 - **Design (ai-scrum ≥ 4.12)** is not read: no `## Design` keys, no design reports, and no button
   for `/design-review`.
+- **Cards are not shown.** The scanner, which the Scrum Control app shares, reads them; the
+  cockpit has no row for them, and a change to a card alone does not refresh it. In a session
+  you find them through the roadmap's "Waiting on you" line and in the folder itself.
 
 ## Developing
 
