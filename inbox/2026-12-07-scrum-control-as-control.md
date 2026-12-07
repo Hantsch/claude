@@ -34,6 +34,7 @@ his projects. Later a connector lets a remote agent use the same control.
 | Where cards are shown | Scrum Control first; a remote agent host later | owner |
 | Scrum Control | Control, not a dashboard ("heißt ja Control und nicht Dashboard") | owner |
 | Window, not tray | The owner uses the app as a window. Everything new is built for the main window; the tray popover gets no inbox. Removing the existing tray is not decided | owner |
+| Inbox layout | Variant 1 of the prototype: a list of cards on the left, the selected card on the right (`scrum-control-prototypes/v1-inbox.html`) | owner |
 | Way of working | Chosen per order: direct (refine + build) or a sprint | owner |
 | Tests | Every story is tested in itself; the full test runs on demand after several stories | owner |
 | Order | ai-scrum first, then the app, then the connector | owner |
@@ -170,3 +171,43 @@ screenshots and brings the rest to the owner as cards.
 4. **`testplan.md`:** replaced by cards, or kept for `testplan: required`.
 5. **Stages:** whether "full test only on demand" also holds in stage `stable` and `live`.
 6. **Names:** the Direct step, card ids.
+
+## 11. Where it stands (2026-12-07)
+
+Branch `feat/ask-cards`, local only: not pushed, not merged into `main`.
+
+| Slice | State |
+| --- | --- |
+| 1. Cards in ai-scrum | Built (`plugins/ai-scrum`, commit "ai-scrum writes a card for everything that waits on the user"). The validator passes. It is workflow text and has not run in a real sprint yet. |
+| 2. Scrum Control inbox | Prototype only (`inbox/scrum-control-prototypes/`, open `index.html`). The owner chose variant 1. No app code yet. |
+| 3 to 7 | Not started. |
+
+Not checked in the prototype: opening it from disk, the light theme of variant 2, the smallest
+window size.
+
+**Next, in this order:**
+
+1. **Sharpen the card format** in ai-scrum, because the prototype had to guess (proposals):
+   - Options: label and explanation are not separated, and the recommendation is only "the
+     first one". Proposed: `1. **Label**: explanation`.
+   - `do` and `look`: the expected result has no mark. Proposed: a line starting with `Expect:`.
+   - `## Answer` has no shape. Proposed: first line the option's number and label, or `Done`;
+     further lines are the note.
+   - When work went on (`holds: nothing`), the card does not say which option was built.
+     Proposed: a frontmatter key `assumed`.
+   - Card ids are per project, so the app keys a card by project and id. Whether a card is
+     committed and the story's title are not in the card; the app reads them from git and the
+     story file.
+2. **`scan.ts` reads the cards** (`asks-path`, open and answered) into the state contract, for
+   the mod and the app. The mod's tests must still pass.
+3. **The app:** rewrite the "Read-only" rule (section 6) in `apps/scrum-control/CLAUDE.md` and
+   its `docs/CONCEPT.md` first, then build the Inbox tab as in variant 1. An answer is written
+   into the card (`## Answer`, `status: answered`); "Later" stays inside the app; "Discuss"
+   focuses the project's window.
+
+**Waiting on the owner:**
+
+- Try slice 1 in a small project: point the marketplace at this working tree, run
+  `/ai-scrum:setup`, send a story with an open question through `/refine`, and expect a file
+  `docs/asks/A001-….md`.
+- Then merge `feat/ask-cards` into `main` and push; that releases ai-scrum 4.15.0.
