@@ -178,36 +178,56 @@ Branch `feat/ask-cards`, local only: not pushed, not merged into `main`.
 
 | Slice | State |
 | --- | --- |
-| 1. Cards in ai-scrum | Built (`plugins/ai-scrum`, commit "ai-scrum writes a card for everything that waits on the user"). The validator passes. It is workflow text and has not run in a real sprint yet. |
-| 2. Scrum Control inbox | Prototype only (`inbox/scrum-control-prototypes/`, open `index.html`). The owner chose variant 1. No app code yet. |
+| 1. Cards in ai-scrum | Built (`plugins/ai-scrum`), the format sharpened (below). The validator passes. It is workflow text and has not run in a real sprint yet. |
+| 2. Scrum Control inbox | The prototype (`inbox/scrum-control-prototypes/`, open `index.html`; the owner chose variant 1) and the reading half: `scan.ts` reads the cards. No app code yet. |
 | 3 to 7 | Not started. |
 
 Not checked in the prototype: opening it from disk, the light theme of variant 2, the smallest
-window size.
+window size. Its sample cards still have the shape from before the sharpening.
 
-**Next, in this order:**
+**Done on the way to the inbox:**
 
-1. **Sharpen the card format** in ai-scrum, because the prototype had to guess (proposals):
-   - Options: label and explanation are not separated, and the recommendation is only "the
-     first one". Proposed: `1. **Label**: explanation`.
-   - `do` and `look`: the expected result has no mark. Proposed: a line starting with `Expect:`.
-   - `## Answer` has no shape. Proposed: first line the option's number and label, or `Done`;
-     further lines are the note.
-   - When work went on (`holds: nothing`), the card does not say which option was built.
-     Proposed: a frontmatter key `assumed`.
-   - Card ids are per project, so the app keys a card by project and id. Whether a card is
-     committed and the story's title are not in the card; the app reads them from git and the
-     story file.
-2. **`scan.ts` reads the cards** (`asks-path`, open and answered) into the state contract, for
-   the mod and the app. The mod's tests must still pass.
+1. **The card format is sharpened** in ai-scrum (`templates/asks-readme.md`, the five workflow
+   commands, the changelog):
+   - Options are `1. **Label**: explanation`, and option 1 is the recommendation.
+   - `do` and `look` end their numbered steps with one line `Expect: …`, never a step.
+   - `## Answer`: the first line is the option's number and label (`1. CSV only`) or `Done`,
+     every further line a note; anything else is free text.
+   - Frontmatter key `assumed`: `none`, or the number of the option the work went on with.
+     Every command writes `none` today; a number comes with "build first" (open point 1).
+   - `Expect:` and `Done` are fixed English words, like the headings.
+2. **`scan.ts` reads the cards** into the state contract (`plugins/scrum-cockpit/types/index.d.ts`):
+   - `Snapshot.cards`: every card outside `done/`, open and answered, with kind, title, story
+     and the story's title (also of a story in `done/`), sprint, `holds`, `assumed`, context,
+     options or steps with `expect`, evidence paths and the parsed answer. Texts keep their
+     inline markdown. `path` is the file from the project root, which is what the app writes
+     an answer to.
+   - `Snapshot.closedCards` counts `done/`; `openCards(snap)` are those still waiting.
+   - A card in the older shape is still read (no bold label, `(recommended)`, a numbered
+     `Expect:` step); an answer on an `open` card is read too, so the app can say that the
+     status line was forgotten.
+   - The mod shows nothing of it (its `REFERENCE.md`, "Known gaps"), so neither the mod nor
+     the app has release notes for it: its commit needs `[skip release]`. The mod's tests
+     (27) and the app's (805) pass.
+
+**Next:**
+
 3. **The app:** rewrite the "Read-only" rule (section 6) in `apps/scrum-control/CLAUDE.md` and
    its `docs/CONCEPT.md` first, then build the Inbox tab as in variant 1. An answer is written
    into the card (`## Answer`, `status: answered`); "Later" stays inside the app; "Discuss"
-   focuses the project's window.
+   focuses the project's window. Found while reading the app:
+   - Its watcher covers the profile's folder and the sprints path only. The cards folder has to
+     join the watch targets, or a new card shows at the next rescan and not before.
+   - `core/scrum/parser.ts` re-exports `Snapshot`, `Sprint` and `Story`; `Card` joins them.
+   - The sentence "a change that must be made there is type-level only" under "One scrum
+     parser" no longer holds as written and belongs to the same rewrite.
+   - Whether a card is committed is not in the snapshot (the scanner has no git): the app
+     reads it from git.
 
 **Waiting on the owner:**
 
 - Try slice 1 in a small project: point the marketplace at this working tree, run
   `/ai-scrum:setup`, send a story with an open question through `/refine`, and expect a file
-  `docs/asks/A001-….md`.
-- Then merge `feat/ask-cards` into `main` and push; that releases ai-scrum 4.15.0.
+  `docs/asks/A001-….md` whose options are `1. **Label**: explanation`.
+- Then merge `feat/ask-cards` into `main` and push; that releases ai-scrum 4.15.0, and nothing
+  else as long as the `scan.ts` commit carries `[skip release]`.
