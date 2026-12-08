@@ -1,12 +1,14 @@
 /**
- * One project of the Projects view as a tile: name and live dot, version and WSL chips, branch,
- * the sprint's band line, progress with the current milestone, and a foot of counts. The whole
- * tile is one real button (Enter and Space open the page); the quick actions sit beside it and
- * fade in on hover or focus without taking any room from the content.
+ * One project of the Projects view as a tile: name, live dot and star, version and WSL chips,
+ * branch and when it was last worked on, the sprint's band line, progress with the current
+ * milestone, and a foot of counts. The whole tile is one real button (Enter and Space open the
+ * page); the quick actions - star, VS Code, folder - sit beside it and fade in on hover or focus
+ * without taking any room from the content.
  */
 
+import { formatDateTime } from '../../lib/format.ts';
 import type { HubProject } from '../../lib/repoModel.ts';
-import { attentionNotes, liveText } from '../../lib/repoModel.ts';
+import { attentionNotes, lastWorkedText, liveText } from '../../lib/repoModel.ts';
 import { Chip } from '../ui/Chip.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Progress } from '../ui/Progress.tsx';
@@ -23,17 +25,23 @@ function needsTitle(project: HubProject): string {
 
 export function ProjectTile({
   project,
+  now,
   onOpen,
   onVsCode,
   onFolder,
+  onFavourite,
 }: {
   project: HubProject;
+  now: number;
   onOpen: () => void;
   onVsCode: () => void;
   onFolder: () => void;
+  /** Stars the project, or takes the star off. */
+  onFavourite: () => void;
 }): React.JSX.Element {
   const { scrum, progress, cards, stories } = project;
   const live = liveText(project);
+  const worked = lastWorkedText(project.lastActivityAt, now);
   const where = project.elsewhere ? project.path.replace(/[\\/][^\\/]*$/, '') : '';
   return (
     <li className="rp-tile">
@@ -42,11 +50,12 @@ export function ProjectTile({
         className={`card clickable rp-main${project.needsMe ? ' attention' : ''}`}
         onClick={onOpen}
         title={`${project.path}${live === null ? '' : `\n${live}`}`}
-        aria-label={`${project.name}${project.needsMe ? ', needs you' : ''}`}
+        aria-label={`${project.name}${project.isFavourite ? ', favourite' : ''}${project.needsMe ? ', needs you' : ''}`}
       >
         <span className="rp-top">
           <LiveDot project={project} />
           <span className="rp-name ellipsis">{project.name}</span>
+          {project.isFavourite && <Icon name="star" size={12} filled className="rp-star" />}
         </span>
 
         <span className="rp-chips">
@@ -65,16 +74,23 @@ export function ProjectTile({
           )}
         </span>
 
-        <span className="rp-where ellipsis" title={project.branch ?? undefined}>
-          {project.branch !== null ? (
-            <>
-              <Icon name="branch" size={12} />
-              {project.branch}
-            </>
-          ) : (
-            <span className="rp-faint">no branch</span>
+        <span className="rp-where">
+          <span className="ellipsis" title={project.branch ?? undefined}>
+            {project.branch !== null ? (
+              <>
+                <Icon name="branch" size={12} />
+                {project.branch}
+              </>
+            ) : (
+              <span className="rp-faint">no branch</span>
+            )}
+            {where !== '' && <span className="rp-faint rp-parent"> in {where}</span>}
+          </span>
+          {worked !== null && (
+            <span className="rp-worked tabular" title={`Last worked on ${formatDateTime(project.lastActivityAt)}`}>
+              {worked}
+            </span>
           )}
-          {where !== '' && <span className="rp-faint rp-parent"> in {where}</span>}
         </span>
 
         {project.error !== null ? (
@@ -131,6 +147,16 @@ export function ProjectTile({
       </button>
 
       <span className="rp-actions">
+        <button
+          type="button"
+          className={`icon-btn${project.isFavourite ? ' on' : ''}`}
+          title={project.isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+          aria-label={`${project.isFavourite ? 'Remove' : 'Add'} ${project.name} ${project.isFavourite ? 'from' : 'to'} favourites`}
+          aria-pressed={project.isFavourite}
+          onClick={onFavourite}
+        >
+          <Icon name="star" filled={project.isFavourite} />
+        </button>
         <button type="button" className="icon-btn" title="Open in VS Code" aria-label={`Open ${project.name} in VS Code`} onClick={onVsCode}>
           <Icon name="vscode" />
         </button>

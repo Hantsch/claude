@@ -1,5 +1,5 @@
 /**
- * The shell of the main window: the rail with its four views, the data provider that feeds
+ * The shell of the main window: the rail with its five views, the data provider that feeds
  * them, and the rule that the renderer calls no API method the contract has dropped. vitest runs
  * without a render harness here, so this pins the wiring by source, the way
  * `showInMainWindow.test.ts` does.
@@ -23,18 +23,18 @@ function files(dir: string): string[] {
 }
 
 describe('main window shell wiring', () => {
-  it('the views are the four of the contract, and the rail names the three working ones and Settings', () => {
-    expect(source('shared/ipc.ts')).toContain("export type MainTab = 'inbox' | 'active' | 'projects' | 'settings'");
+  it('the views are the five of the contract, and the rail names the working ones, Statistics and Settings', () => {
+    expect(source('shared/ipc.ts')).toContain("export type MainTab = 'inbox' | 'active' | 'projects' | 'stats' | 'settings'");
     const data = source('renderer/data.tsx');
-    expect(data).toContain("['inbox', 'active', 'projects', 'settings']");
+    expect(data).toContain("['inbox', 'active', 'projects', 'stats', 'settings']");
     const rail = source('renderer/components/shell/Rail.tsx');
-    for (const view of ['inbox', 'active', 'projects', 'settings']) expect(rail).toContain(`view: '${view}'`);
+    for (const view of ['inbox', 'active', 'projects', 'stats', 'settings']) expect(rail).toContain(`view: '${view}'`);
     expect(rail).toContain('navigate({ tab: entry.view })');
   });
 
   it('every view exists and is rendered by the shell, which lands on Active by default', () => {
     const app = source('renderer/App.tsx');
-    for (const view of ['<InboxView />', '<ActiveView />', '<ProjectsHub />', '<SettingsView />']) {
+    for (const view of ['<InboxView />', '<ActiveView />', '<ProjectsHub />', '<StatsView />', '<SettingsView />']) {
       expect(app).toContain(view);
     }
     expect(app).toContain('<Rail />');
@@ -42,10 +42,11 @@ describe('main window shell wiring', () => {
     expect(source('renderer/data.tsx')).toContain(": 'active'");
   });
 
-  it('Ctrl+1 to Ctrl+4 switch views and the choice is remembered', () => {
+  it('Ctrl+1 to Ctrl+5 switch views and the choice is remembered', () => {
     const app = source('renderer/App.tsx');
     expect(app).toContain("'1': 'inbox'");
-    expect(app).toContain("'4': 'settings'");
+    expect(app).toContain("'4': 'stats'");
+    expect(app).toContain("'5': 'settings'");
     expect(app).toContain('event.ctrlKey');
     expect(source('renderer/data.tsx')).toContain("'scrum-control.view'");
   });
@@ -60,6 +61,12 @@ describe('main window shell wiring', () => {
       'api.refreshRepository()',
       'api.getInboxLater()',
       'api.onInboxLaterChanged',
+      'api.getFavourites()',
+      'api.onFavouritesChanged',
+      'api.setFavourite(',
+      'api.getActivity()',
+      'api.onActivityChanged',
+      'api.refreshActivity()',
       'api.getWindowState()',
       'api.onWindowStateChanged',
       'api.onUpdateStatusChanged',
@@ -70,8 +77,19 @@ describe('main window shell wiring', () => {
     for (const file of files(join(SRC, 'renderer')).filter((path) => /\.tsx?$/.test(path))) {
       if (file.endsWith('data.tsx')) continue;
       const text = readFileSync(file, 'utf8');
-      expect(text, file).not.toMatch(/api\.(onProjectsChanged|onRepositoryChanged|onInboxLaterChanged|onNavigate|onWindowStateChanged)/);
+      expect(text, file).not.toMatch(
+        /api\.(onProjectsChanged|onRepositoryChanged|onInboxLaterChanged|onNavigate|onWindowStateChanged|onFavouritesChanged|onActivityChanged|getActivity|getFavourites|setFavourite)/,
+      );
     }
+  });
+
+  it('the Statistics view and the hub read the session logs through the data provider', () => {
+    const stats = source('renderer/components/StatsView.tsx');
+    expect(stats).toContain('useAppData()');
+    expect(stats).toContain('activity');
+    const hub = source('renderer/components/repo/ProjectsHub.tsx');
+    expect(hub).toContain('lastActivityByProject(activity)');
+    expect(hub).toContain('setFavourite(project.key, !project.isFavourite)');
   });
 
   it('the Active view and the Inbox read the projects from the data provider, not from main', () => {

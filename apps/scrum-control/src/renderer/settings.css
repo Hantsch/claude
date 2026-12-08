@@ -3,10 +3,18 @@
 
 /* ---------------------------------------------------------------- layout */
 
-/* The section list on the left, the cards on the right (at most 760px wide). */
+/* One column in the middle of the view, at most 1040px wide: the title, and under it the
+   section list on the left and the cards on the right. A wide window leaves the same room on
+   both sides instead of all of it on the right. */
+.st-view > .view-header,
+.st-layout {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+}
+
 .st-layout {
   display: grid;
-  grid-template-columns: 156px minmax(0, 760px);
+  grid-template-columns: 172px minmax(0, 1fr);
   gap: var(--sp-5);
   align-items: start;
 }
@@ -591,7 +599,7 @@
 /* A narrow window: a slimmer section list and recorder leave the hints their two lines. */
 @media (max-width: 1100px) {
   .st-layout {
-    grid-template-columns: 132px minmax(0, 760px);
+    grid-template-columns: 132px minmax(0, 1fr);
     gap: var(--sp-4);
   }
 

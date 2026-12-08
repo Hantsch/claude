@@ -1,4 +1,7 @@
-/** The stories and the sprints of the project page: which story is in a sprint, which is not. */
+/**
+ * The stories and the next sprints of the project page: which story is in a sprint, which is
+ * not, and what is planned after the sprint that runs.
+ */
 
 import { useState } from 'react';
 import type { ProjectScrumDetail } from '../../../core/repository/types.ts';
@@ -8,6 +11,7 @@ import {
   sprintTone,
   storyCounts,
   storyTone,
+  upcomingSprints,
   type StoryFilter,
 } from '../../lib/repoModel.ts';
 import { Chip } from '../ui/Chip.tsx';
@@ -126,10 +130,35 @@ export function StoriesSection({
   );
 }
 
-export function SprintsSection({ detail, loading }: { detail: ProjectScrumDetail | null; loading: boolean }): React.JSX.Element {
-  const sprints = detail?.sprints ?? [];
+/** How many planned sprints are listed before "Show all". */
+const SPRINTS_SHOWN = 4;
+
+/**
+ * What comes next: the planned sprints in their order, the first one marked. The sprint that
+ * runs is not repeated here ("Now" shows it); a sprint that is done but not filed yet closes
+ * the list.
+ */
+export function NextSprintsSection({
+  detail,
+  loading,
+  unassigned,
+}: {
+  detail: ProjectScrumDetail | null;
+  loading: boolean;
+  /** Open stories that are in no sprint, for the line shown when nothing is planned. */
+  unassigned: number;
+}): React.JSX.Element {
+  const [showAll, setShowAll] = useState(false);
+  const { planned, finished } = upcomingSprints(detail?.sprints ?? []);
+  const sprints = [...planned, ...finished];
+  const shown = showAll ? sprints : sprints.slice(0, SPRINTS_SHOWN);
+  const hidden = sprints.length - shown.length;
   return (
-    <Section title="Sprints" className="rp-sprints" aside={detail !== null && sprints.length > 0 ? <span className="pill">{sprints.length}</span> : undefined}>
+    <Section
+      title="Next sprints"
+      className="rp-sprints"
+      aside={detail !== null && planned.length > 0 ? <span className="pill" title={`${planned.length} planned`}>{planned.length}</span> : undefined}
+    >
       {detail === null ? (
         loading ? (
           <SkeletonLines count={3} />
@@ -137,22 +166,32 @@ export function SprintsSection({ detail, loading }: { detail: ProjectScrumDetail
           <p className="rp-quiet">The sprints could not be read.</p>
         )
       ) : sprints.length === 0 ? (
-        <p className="rp-quiet">No sprint is planned or running.</p>
+        <p className="rp-quiet">
+          No sprint is planned.
+          {unassigned > 0 && ` ${unassigned} open ${unassigned === 1 ? 'story is' : 'stories are'} in no sprint yet.`}
+        </p>
       ) : (
         <ul className="rp-sprint-list">
-          {sprints.map((sprint) => (
+          {shown.map((sprint, index) => (
             <li key={sprint.id} className="rp-sprint">
               <span className="rp-sprint-head">
                 <span className="mono rp-id">{sprint.id}</span>
-                <span className="ellipsis" title={sprint.title}>
+                <span className="rp-sprint-title" title={sprint.title}>
                   {sprint.title}
                 </span>
-                <Chip tone={sprintTone(sprint.state)}>{sprint.state}</Chip>
+                {sprint.state === 'planned' ? (
+                  index === 0 && <span className="rp-now-tag">next</span>
+                ) : (
+                  <Chip tone={sprintTone(sprint.state)} title="Done, not filed under done/ yet">
+                    {sprint.state}
+                  </Chip>
+                )}
               </span>
               <span className="rp-sprint-meta">
                 {sprint.milestone !== '' && <span className="rp-mini mono" title={sprint.milestone}>{sprint.milestone.split(/\s/)[0]}</span>}
                 <span className="rp-faint tabular">
-                  {sprint.storiesDone}/{sprint.storiesTotal} stories
+                  {sprint.storiesDone > 0 ? `${sprint.storiesDone}/` : ''}
+                  {sprint.storiesTotal} {sprint.storiesTotal === 1 ? 'story' : 'stories'}
                 </span>
               </span>
               {sprint.stories.length > 0 && (
@@ -168,7 +207,13 @@ export function SprintsSection({ detail, loading }: { detail: ProjectScrumDetail
           ))}
         </ul>
       )}
-      {detail !== null && detail.sprintsDone > 0 && <p className="rp-sectionfoot rp-faint">+ {detail.sprintsDone} done</p>}
+      {(hidden > 0 || showAll) && sprints.length > SPRINTS_SHOWN && (
+        <p className="rp-sectionfoot">
+          <button type="button" className="btn ghost small" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer' : `Show all ${sprints.length}`}
+          </button>
+        </p>
+      )}
     </Section>
   );
 }

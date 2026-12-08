@@ -6,6 +6,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   IPC,
+  type ActivityReport,
   type AppSettings,
   type CardActionResult,
   type HostRootInfo,
@@ -37,6 +38,10 @@ const api: RendererApi = {
   focusProject: (key) => ipcRenderer.invoke(IPC.focusProject, key),
   openInVsCode: (key) => ipcRenderer.invoke(IPC.openInVsCode, key) as Promise<ProjectActionResult>,
   openProjectFolder: (key) => ipcRenderer.invoke(IPC.openProjectFolder, key) as Promise<ProjectActionResult>,
+  getFavourites: () => ipcRenderer.invoke(IPC.getFavourites) as Promise<string[]>,
+  setFavourite: (key, isFavourite) => ipcRenderer.invoke(IPC.setFavourite, key, isFavourite) as Promise<string[]>,
+  getActivity: () => ipcRenderer.invoke(IPC.getActivity) as Promise<ActivityReport>,
+  refreshActivity: () => ipcRenderer.invoke(IPC.refreshActivity) as Promise<void>,
   focusSession: (id) => ipcRenderer.invoke(IPC.focusSession, id),
   acknowledge: (id) => ipcRenderer.invoke(IPC.acknowledge, id) as Promise<void>,
   acknowledgeAll: () => ipcRenderer.invoke(IPC.acknowledgeAll) as Promise<void>,
@@ -75,6 +80,8 @@ const api: RendererApi = {
   onProjectsChanged: (listener) => subscribe(IPC.projectsChanged, listener as (payload: never) => void),
   onRepositoryChanged: (listener) => subscribe(IPC.repositoryChanged, listener as (payload: never) => void),
   onInboxLaterChanged: (listener) => subscribe(IPC.inboxLaterChanged, listener as (payload: never) => void),
+  onFavouritesChanged: (listener) => subscribe(IPC.favouritesChanged, listener as (payload: never) => void),
+  onActivityChanged: (listener) => subscribe(IPC.activityChanged, listener as (payload: never) => void),
   onSettingsChanged: (listener) => subscribe(IPC.settingsChanged, listener as (payload: never) => void),
   onShortcutStatusChanged: (listener) =>
     subscribe(IPC.shortcutStatusChanged, listener as (payload: never) => void),

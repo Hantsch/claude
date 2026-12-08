@@ -1,13 +1,16 @@
 /**
  * The app's glyphs: clean stroke icons on a 16 x 16 grid, drawn in `currentColor`, so a button's
  * text colour (and its hover) colours the icon. Scales with `size` (16 in rows, 20 in the rail).
- * Decorative by default; pass `title` to make one speak.
+ * Decorative by default; pass `title` to make one speak. `filled` paints the shape as well (a
+ * star that is set).
  */
 
 export type IconName =
   | 'inbox'
   | 'pulse'
   | 'grid'
+  | 'chart'
+  | 'star'
   | 'gear'
   | 'refresh'
   | 'vscode'
@@ -34,6 +37,8 @@ const PATHS: Record<IconName, string> = {
     'M2 9.5l1.6-5.2a1 1 0 0 1 .95-.7h6.9a1 1 0 0 1 .95.7L14 9.5v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1zM2 9.5h3.2l.8 1.5h4l.8-1.5H14',
   pulse: 'M1.5 8h3l1.8-4.5 3.4 9L11.5 8h3',
   grid: 'M3 2.5h3.5a.5.5 0 0 1 .5.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM9.5 2.5H13a.5.5 0 0 1 .5.5v3.5a.5.5 0 0 1-.5.5H9.5a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM3 9h3.5a.5.5 0 0 1 .5.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V9.5A.5.5 0 0 1 3 9zM9.5 9H13a.5.5 0 0 1 .5.5V13a.5.5 0 0 1-.5.5H9.5a.5.5 0 0 1-.5-.5V9.5a.5.5 0 0 1 .5-.5z',
+  chart: 'M2.5 13.5h11M4.5 11V8M8 11V3.5M11.5 11V6',
+  star: 'M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z',
   gear: 'M6.7 1.8h2.6l.4 1.7 1.2.7 1.7-.5 1.3 2.2-1.3 1.2v1.4l1.3 1.2-1.3 2.2-1.7-.5-1.2.7-.4 1.7H6.7l-.4-1.7-1.2-.7-1.7.5-1.3-2.2 1.3-1.2V7.1L2.1 5.9l1.3-2.2 1.7.5 1.2-.7zM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z',
   refresh: 'M13.5 8a5.5 5.5 0 1 1-1.7-3.97M13.5 2.5v3h-3',
   vscode: 'M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9.2 3l-2.4 10',
@@ -64,12 +69,14 @@ export function Icon({
   strokeWidth = 1.5,
   className,
   title,
+  filled = false,
 }: {
   name: IconName;
   size?: 16 | 20 | 12 | 14 | 24 | 28;
   strokeWidth?: number;
   className?: string;
   title?: string;
+  filled?: boolean;
 }): React.JSX.Element {
   return (
     <svg
@@ -77,7 +84,7 @@ export function Icon({
       width={size}
       height={size}
       viewBox="0 0 16 16"
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth={strokeWidth}
       strokeLinecap="round"

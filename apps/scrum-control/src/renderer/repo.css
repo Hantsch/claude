@@ -4,6 +4,45 @@
 
 /* ------------------------------------------------------------------- hub */
 
+/* The toolbar under the title: the search takes the room that is left (up to 560px), the
+   filters follow it, the order sits at the right end. It wraps when the window is narrow. */
+.rp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.rp-search {
+  flex: 1 1 240px;
+  max-width: 560px;
+}
+
+/* Two classes, so it wins over `.search input` whatever order the stylesheets load in. */
+.rp-toolbar .rp-search input {
+  width: 100%;
+  height: 32px;
+}
+
+.rp-toolbar .seg button {
+  padding: 4px 10px;
+}
+
+.rp-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-sort select {
+  height: 30px;
+  font-size: var(--fs-sm);
+}
+
 /* A group of tiles under its heading: the folder the projects were found in. */
 .rp-group {
   margin-bottom: var(--sp-6);
@@ -69,11 +108,18 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-right: 60px;
+  /* Room for the three quick actions that float over this corner. */
+  padding-right: 88px;
 }
 
 .rp-name {
   font: 600 14px / 1.3 var(--font-display);
+}
+
+/* The mark of a starred project, beside its name. */
+.rp-star {
+  flex: none;
+  color: var(--accent);
 }
 
 /* A project with nothing open on it: a quiet ring where the live dot would be. */
@@ -94,10 +140,21 @@
   min-height: 20px;
 }
 
+/* The branch on the left, when the project was last worked on on the right. */
 .rp-where {
-  display: block;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
   color: var(--text-dim);
   font-size: var(--fs-sm);
+}
+
+.rp-worked {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
 }
 
 .rp-where svg {
@@ -314,7 +371,25 @@
   justify-content: space-between;
   gap: var(--sp-4);
   min-height: 22px;
-  margin: calc(var(--sp-3) * -1) 0 var(--sp-4);
+  margin: 0 0 var(--sp-4);
+}
+
+/* The page's head stays in place; the chips follow it closely and scroll away. */
+.rp-page > .view-sticky {
+  margin-bottom: 0;
+  padding-bottom: var(--sp-2);
+}
+
+.rp-meta .rp-worked {
+  margin-left: 4px;
+  font-size: var(--fs-sm);
+}
+
+/* The star in the page's head. */
+.rp-fav {
+  width: 30px;
+  height: 30px;
+  border-color: var(--border);
 }
 
 .rp-meta-chips {
@@ -350,19 +425,35 @@
   margin-bottom: var(--sp-4);
 }
 
+/* A wide window: the next sprints join them. "Now" keeps the share it has with two columns. */
+.rp-top-grid.three {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.56fr) minmax(0, 0.44fr);
+}
+
+/* In this row the section is placed like its neighbours, not by the area it has below. */
+.rp-top-grid > .rp-sprints {
+  grid-area: auto;
+}
+
 /*
- * Roadmap and sprints on the left, the stories beside them. The second row takes the height a
- * long stories table adds, so the sprints follow the roadmap instead of drifting down.
+ * The next sprints and the roadmap on the left, the stories beside them. The second row takes
+ * the height a long stories table adds, so the roadmap follows the sprints instead of drifting
+ * down. `.two`: the next sprints are in the row above, the roadmap stands alone.
  */
 .rp-cols {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   grid-template-areas:
-    'road stories'
-    'sprints stories';
+    'sprints stories'
+    'road stories';
   align-items: start;
   gap: var(--sp-4);
+}
+
+.rp-cols.two {
+  grid-template-rows: auto;
+  grid-template-areas: 'road stories';
 }
 
 .rp-roadmap {
@@ -394,9 +485,9 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas:
+      'sprints'
       'road'
-      'stories'
-      'sprints';
+      'stories';
   }
 }
 
@@ -787,8 +878,16 @@ h3.rp-label {
 .rp-sprint-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
+}
+
+/* What the sprint is for is what the owner looks for here: two lines before it is cut. */
+.rp-sprint-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .rp-sprint-meta {

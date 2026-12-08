@@ -17,7 +17,7 @@ fork of [claude-control](https://github.com/Hantsch/claude-control) and runs sid
 │ Inbox       4  │  claude                                               │
 │ Active      3  │  ┌───────────────────┐ ┌───────────────────┐          │
 │ Projects   42  │  │ ● ai-scrum  main  │ │ ◐ Hantsch-MMO     │          │
-│                │  │ S14 Build 4/12    │ │ S03 Refine 2/6    │          │
+│ Statistics     │  │ S14 Build 4/12    │ │ S03 Refine 2/6    │          │
 │                │  │ ▓▓▓▓▓░░░░░ M3     │ │ ⚠ stalled 18m     │          │
 │ Settings       │  │ Open in VS Code   │ │ cards 1 · open 6  │          │
 │ v0.4.0         │  └───────────────────┘ └───────────────────┘          │
@@ -29,7 +29,10 @@ fork of [claude-control](https://github.com/Hantsch/claude-control) and runs sid
 | know what needs me | the count on the taskbar icon, and the **Inbox** |
 | see what is running right now | **Active**: open VS Code windows and live sessions |
 | see all my projects and where each stands | **Projects** |
-| see a project's roadmap, stories and which sprint each story is in | **Projects** → the project |
+| find the project I worked on last | **Projects** → Sort: *Last worked on* |
+| keep the projects I care about together | **Projects** → the star on a tile, then the *Favourites* filter |
+| see a project's next sprints, roadmap, stories and which sprint each story is in | **Projects** → the project |
+| see how much I worked on which project, and when | **Statistics** |
 | start working on a project | **Open in VS Code** (on the project's tile or page) |
 | answer what a project asks | **Inbox** |
 | tell the app where my projects live | **Settings** → *Project folders* |
@@ -104,10 +107,50 @@ state. Tell the app where they live under Settings → *Project folders* (it sug
 your open projects while none is set). A folder inside a development folder that is not itself a
 project is treated as a group, and the projects directly in it are listed under its name.
 
-Each project opens on its own page: progress, what waits on you, the roadmap, the open stories
-with the sprint each one is in (or "unassigned"), the sprints, and its live sessions. **Open in
-VS Code** brings the project's window forward, or starts VS Code on its folder. Without a Visual
-Studio Code installation it falls back to the `vscode://` link.
+The view lists them as tiles with a search box, filters and an order:
+
+| You want to … | Use … |
+| --- | --- |
+| see what needs you first | Sort: *Needs me first* (the default) |
+| see what you worked on last | Sort: *Last worked on* - the tiles are listed under Today, Last 7 days, Last 30 days, Longer ago |
+| keep a few projects at hand | the star on a tile (it appears when you point at the tile), then the *Favourites* filter |
+| find one by name, branch, milestone or sprint | the search box (`/` or `Ctrl+F`) |
+
+Every tile shows when the project was last worked on ("3h ago"). That comes from the Claude Code
+session logs on your machine; the stars are kept by the app and never written into a project.
+
+Each project opens on its own page: progress, what runs now, what waits on you, the next planned
+sprints, the roadmap, the open stories with the sprint each one is in (or "unassigned"), and its
+live sessions. The page's head stays in place while you scroll. **Open in VS Code** brings the
+project's window forward, or starts VS Code on its folder. Without a Visual Studio Code
+installation it falls back to the `vscode://` link.
+
+## Statistics
+
+For your own information: how much you worked on which project, on which days and at which hours.
+
+| You want to … | Look at … |
+| --- | --- |
+| see which projects got how much of your time | *Projects*: the ring and the ranked list beside it |
+| see how the work spread over the days | *Over time*: one column per day, coloured by project |
+| see when in the week you work | *When you work*: weekday by hour of the day |
+| see which models wrote how much | *Models* |
+| count something other than time | the measure on top: Time, Sessions, Prompts, Tokens |
+| look at another period | the range on top: 7, 30, 90 days, all time |
+
+The numbers come from the Claude Code session logs that are already on your machine. Scrum Control
+reads times, counts and token numbers from them - never what was said - and keeps the result in
+its own data folder (`activity.json`), so only the first start reads every log. Nothing is sent
+anywhere.
+
+- **Active time** is how long Claude Code was at work for you (pauses of up to five minutes are
+  bridged), not hours at the desk. It is time on the clock: an hour in which three projects ran
+  side by side is one hour.
+- **Project time** - the ring, the list and the columns - is each project's own time, so that same
+  hour counts for each of the three. That is why a day's column can be taller than 24 hours.
+- **How far back it goes:** Claude Code removes session logs after about 30 days, so the first
+  start shows about a month. Scrum Control keeps the numbers of a log after the log is gone, so
+  the history grows from then on. Deleting `activity.json` resets it to what the logs still hold.
 
 ## Settings
 
@@ -132,7 +175,7 @@ Studio Code installation it falls back to the `vscode://` link.
   request goes out by default: the daily update check against GitHub, which you can turn off under
   Settings → Updates. The exact-context-window lookup is off until you turn it on. Nothing else
   leaves this machine.
-- Track cost in USD
+- Track cost in USD, or show your statistics to anyone but you
 - See stopped WSL distros or remote (SSH/container) roots
 - Support agents other than Claude Code
 

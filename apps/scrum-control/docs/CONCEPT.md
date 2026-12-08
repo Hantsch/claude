@@ -173,18 +173,34 @@ The app is one window in the taskbar. There is no tray icon.
 ## 6. Projects view and project page
 
 **Projects view.** Every project of the repository folders (§3) as a tile, grouped by folder
-(the root's folder name for projects directly under it; "Open elsewhere" last), with a search
-box and the filters All, ai-scrum, Needs me, Running and Open, and Rescan. Inside a group: needs
-me first, then active ones, then by name. A tile shows the name with a live dot when the project
-is active, chips (ai-scrum version or "no ai-scrum", WSL), group and branch, the band line, a
-progress bar (the running sprint, else milestones done/total) with the current milestone, and
-counts (cards, open stories, unassigned ones). On hover: **Open in VS Code**, **Open folder**.
+(the root's folder name for projects directly under it; "Open elsewhere" last). The head - title,
+Rescan, and a toolbar with the search box, the filters and the order - stays in place while the
+tiles scroll. The search box takes the room the window leaves (up to 560px). The filters are All,
+Favourites, ai-scrum, Needs me, Running and Open. The order is one of:
+
+| Order | What it does |
+| --- | --- |
+| Needs me first (default) | inside each folder: needs me, then starred, then active, then by name |
+| Last worked on | the folders give way to *Today*, *Last 7 days*, *Last 30 days*, *Longer ago*, *No sessions yet*; the most recent first |
+| Name | inside each folder, by name |
+
+The order is remembered across restarts. A tile shows the name with a live dot when the project
+is active and a star when it is a favourite, chips (ai-scrum version or "no ai-scrum", WSL), the
+branch and **when the project was last worked on** ("3h ago"), the band line, a progress bar (the
+running sprint, else milestones done/total) with the current milestone, and counts (cards, open
+stories, unassigned ones). On hover: the **star**, **Open in VS Code**, **Open folder**.
 *Needs me* is an open card that holds work, an active project that needs attention, or a scrum
 attention flag; *Running* is a sprint or release check in progress; *Open* is active. With no
 folder configured the view says so and offers the suggestions and "Choose folder...".
 
+*Last worked on* comes from the session logs (§12): the newest record of any session whose folder
+lies in the project, or a live session's last activity when that is newer. *Favourites* are the
+app's own state (`favourites.json` in its data dir, by project key); a star is never written into
+a project.
+
 **Project page.** A click on a tile opens the page inside the window, with a back button. It
-reads the project's detail (§4) when it opens and every 15 s while shown.
+reads the project's detail (§4) when it opens and every 15 s while shown. The head - back button,
+name, path and the actions - stays in place while the page scrolls.
 
 ```
 +-----------------------------------------------------------------------------+
@@ -196,15 +212,25 @@ reads the project's detail (§4) when it opens and every 15 s while shown.
 +-----------------------------------------------------------------------------+
 | NOW             S14 Build 4/12 - 026 D4/5 - 12m left        release: not yet |
 | WAITING ON YOU  DECIDE  Who owns the inventory?          holds work     2d   |
+| NEXT SPRINTS    S15 [next] M3 2 stories [031][033]     S16 M4 3 stories      |
 | ROADMAP         v M1 Foundation   v M2 Board   (o) M3 Login [S14]   o M4 ... |
 | STORIES         id   title             status       kind     deliv   sprint  |
 |                 026  Login form        in-progress  feature  4/5    S14 run  |
 |                 031  Rate limit        ready        debt     0/3    unassigned|
 |                 All | Unassigned | In a sprint                  + 41 done     |
-| SPRINTS         S14 running M3 [026][027]     S15 planned M3 [031]  + 13 done|
 | SESSIONS        ● Fix login  working  2m  [Jump]                             |
 +-----------------------------------------------------------------------------+
 ```
+
+Where the sections stand follows the window's width:
+
+| Window | Layout |
+| --- | --- |
+| 1680px and wider | Now, Waiting on you and Next sprints side by side; the roadmap beside the stories |
+| 1180px to 1679px | Now and Waiting on you side by side; Next sprints above the roadmap, both beside the stories |
+| narrower | one column: Now, Waiting on you, Next sprints, Roadmap, Stories |
+
+"Now" keeps the same share of the width with two columns and with three.
 
 - **Now:** the running sprint (phase strip, story in focus, time left), or the releasing sprint,
   or "No sprint running - next S10 planned"; the release verdict; attention reasons.
@@ -214,7 +240,11 @@ reads the project's detail (§4) when it opens and every 15 s while shown.
   topics under it.
 - **Stories:** the open stories with status, kind, deliverables done/total and **the sprint each
   one is in** - or "unassigned", in amber. Filter: All, Unassigned, In a sprint.
-- **Sprints:** the sprints outside `done/` with state, milestone and story chips.
+- **Next sprints:** the planned sprints in their order, the first marked "next", each with its
+  milestone, its story count and its stories as chips; four at first, "Show all" for the rest. The
+  running sprint is not repeated here ("Now" shows it). A sprint that is done but not yet filed
+  under `done/` closes the list. None planned: "No sprint is planned", with the number of open
+  stories that are in no sprint.
 - **Sessions:** an active project's live sessions, each with **Jump**.
 - Without ai-scrum: the header, the sessions, and a note that ai-scrum is not set up here.
 - No button runs a command: the app cannot type into a session. **Open in VS Code** brings the
@@ -233,6 +263,7 @@ default 1280 x 800, at least 980 x 620; its bounds and maximized state are remem
 |  Inbox      4  |                                                      |
 |  Active     3  |  View content                                        |
 |  Projects  42  |                                                      |
+|  Statistics    |                                                      |
 |                |                                                      |
 |  [update pill] |                                                      |
 |  Settings      |                                                      |
@@ -240,9 +271,9 @@ default 1280 x 800, at least 980 x 620; its bounds and maximized state are remem
 +----------------+------------------------------------------------------+
 ```
 
-The rail on the left has four views; the window opens on the one used last (**Active** the first
-time), or on the one `--show <view>` / `CC_SHOW_WINDOW=<view>` names (`inbox`, `active`,
-`projects`, `settings`).
+The rail on the left has five views (`Ctrl+1` to `Ctrl+5`); the window opens on the one used last
+(**Active** the first time), or on the one `--show <view>` / `CC_SHOW_WINDOW=<view>` names
+(`inbox`, `active`, `projects`, `stats`, `settings`).
 
 - **Inbox:** the cards that wait on you across every known project (§11). The count of open cards
   stands on the rail, in amber while any of them holds work; a click opens the Inbox with those
@@ -257,7 +288,9 @@ time), or on the one `--show <view>` / `CC_SHOW_WINDOW=<view>` names (`inbox`, `
   (the project page). A WSL session has no Windows process chain; Jump
   focuses the VS Code window of its project.
 - **Projects:** §6.
-- **Settings:** sections in this order. *Updates* (status, the switch, Check now, Install and
+- **Statistics:** §12.
+- **Settings:** one column in the middle of the view (at most 1040px wide), the section list on
+  its left. Sections in this order. *Updates* (status, the switch, Check now, Install and
   restart); *General* (start with Windows, global shortcut); *Project folders* (the roots, Add
   folder, suggestions); *Notifications* (master switch, session toasts, the sprint events, §8);
   *Sessions* (what the Active view hides); *Advanced* (Claude data directory, WSL on/off, work
@@ -319,6 +352,8 @@ toggles above only matter while it is on.
 - Starting a program other than VS Code: **Open in VS Code** starts VS Code on a project folder
   (`Code.exe`, else Insiders, else the `vscode://` link) and nothing else; it is in scope.
 - Network beyond the update check (on by default, can be turned off) and the opt-in exact-context-window lookup.
+- Statistics beyond the owner's own machine and own logs: no cost in USD, no comparison with
+  anyone, no export.
 - Stopped WSL distros, remote (SSH/container) roots.
 
 ## 11. Inbox — the cards that wait on you
@@ -377,3 +412,102 @@ list: the active ones and every project of the repository folders (§3), a proje
   evidence, Z takes the last answer or snooze back.
 - **Not in this cut.** Cards of projects that are in no repository folder and are not open;
   whether a card is committed; a toast for a new card.
+
+## 12. Statistics — what the session logs say
+
+A view for the owner's own information: how much was worked on which project, when, and with
+which model. Everything in it is read from the Claude Code session logs that are already on the
+machine; nothing is sent anywhere and nothing is written into a project or into Claude Code's
+state.
+
+```
++--------------------------------------------------------------------------------+
+| Statistics   From your session logs - 847 sessions     [Time|Sessions|Prompts|  |
+|                                                         Tokens] [7|30|90|All]   |
++--------------------------------------------------------------------------------+
+| Active time | Active days | Projects | Sessions | Prompts | Output tokens       |
++--------------------------------------------------------------------------------+
+| PROJECTS      ( ring )      ■ claude       ▓▓▓▓▓▓▓▓▓▓   41h 20m   46%           |
+|               89h 30m       ■ Hantsch-MMO  ▓▓▓▓▓        22h 05m   25%           |
+|               active time   ■ tools        ▓▓            9h 10m   10%   ...     |
++--------------------------------------------------------------------------------+
+| OVER TIME     ■ claude ■ Hantsch-MMO ■ tools ■ Other                            |
+|  6h |        ▇                                                                 |
+|  3h |  ▅ ▃   █ ▆     ▂ ▇ ▅                    (one column per day, stacked)     |
++---------------------------------------+----------------------------------------+
+| WHEN YOU WORK  Mon ░░▒▒▓▓██▓▒░        | MODELS  opus-5-5   ▓▓▓▓▓▓▓  12.4M  71%  |
+|  (weekday x hour of the day)          |         haiku-5-5  ▓▓        3.1M  18%  |
++---------------------------------------+----------------------------------------+
+```
+
+**Choices.** One row on top applies to everything below it: the measure (*Time*, *Sessions*,
+*Prompts*, *Tokens*) and the range (7, 30, 90 days, all time). Both are remembered.
+
+**What is shown.**
+
+- **Figures:** active time - time on the clock in which at least one session was at work, and
+  under it each project's own time added up when projects were at work side by side - active days
+  (of the range, and the longest run of days in a row), projects, sessions (per active day),
+  prompts (per session), output tokens (with the model that wrote most of them).
+- **Projects:** a ring of the five largest projects and "Other", and beside it every project as
+  a ranked row with a bar, its value and its share. The rows are the table of the ring. A row
+  opens the project's page when the app knows the project.
+- **Over time:** one column per day (per week beyond 92 days, per month beyond two years),
+  stacked by the same projects in the same colours; every day of the range is drawn, the empty
+  ones too. The column with the most is named in the card's head, and pointing at a column names
+  its day, its total and each project's part. With the measure *Time* a column is project time,
+  so a day on which several projects ran side by side can be taller than 24 hours.
+- **When you work:** active time (on the clock) by weekday and hour of the day, one hue from
+  faint to full; the busiest hour is named, and pointing at a cell reads it out.
+- **Models:** output tokens per model.
+
+In a window of 1600px and wider the two small cards stand in a column beside the two large ones;
+below that they share a row under them, and below 1180px every card has a row of its own.
+
+**Colour.** A project's colour is one of eight (`--series-1..8`), assigned by the project's
+all-time rank by active time, so it stays the same through every range and measure. More than
+eight are never drawn: a chart names five projects and "Other". Names and numbers are always in
+the text colours with the colour as a mark beside them, so nothing depends on telling two hues
+apart. `test/unit/chartPalette.test.ts` recomputes the contrast of the series against the card.
+
+**Where the numbers come from** (`core/activity`). Every session's own log
+(`<claude home>/projects/<folder>/<session>.jsonl`) of every Claude home in use - Windows and the
+running WSL distros (§2) - is read; the subagent logs below them are not. Per session the app
+keeps only:
+
+| Kept | From |
+| --- | --- |
+| the folder the session started in | the first record that names a `cwd`, in its Windows spelling |
+| the stretches it was at work | the times of its `user` and `assistant` records: a record within 5 minutes of the one before continues a stretch (30 minutes while a tool call waits for its result), a longer silence ends it; a `turn_duration` record covers its whole turn |
+| prompts per day | `user` records a human sent (no tool results, no subagent tasks, no injected records) |
+| output tokens per day and model | `message.usage.output_tokens`, each answer counted once although it is written as several records |
+
+No prompt, no answer and no tool output is kept. A session belongs to the known project (§3) its
+folder lies in - the deepest one - or, outside every known project, is a project of its own
+folder. Days and hours are local time; a session counts on the day it started.
+
+**Two kinds of time.** *Project time* is counted once per project: two sessions of one project
+at work at the same moment are one stretch, two projects at the same moment are two. The ring,
+the ranked list and the columns show it, because the question there is what each project got.
+*Active time* is time on the clock: a moment counts once, however many projects were at work in
+it. The figure on top and the week grid show it, so neither can claim more than 24 hours of a day.
+
+**Active time is not time at the desk.** It measures how long Claude Code was at work for the
+owner, pauses of up to five minutes bridged. The view says so under the charts.
+
+**Reading and caching.** The first pass reads every log, in the background, after the
+repository's first scan; the view shows "Reading your session logs... n of m" until it is done,
+and the Projects view fills in "last worked on" as it goes. What a log was reduced to is kept in
+`activity.json` in the app's data dir together with how far the log was read, so every later pass
+reads only what was added to a log since - a log is append-only; one that got shorter is read
+again from its start. Passes run at start, every ten minutes, after a turn or a session ended
+(at most once a minute), and when the Projects or the Statistics view opens (at most every 30 s).
+The logs of a WSL distro that is not running stay in the cache untouched; they are never the
+reason to start it.
+
+**`activity.json` is the history.** Claude Code removes a session log some time after its last
+use (30 days unless `cleanupPeriodDays` says otherwise), so on the first start the statistics
+reach back about a month. What a log was reduced to is kept after the log is gone - from then on
+the history grows with every week the app is in use, and the ranges *90 days* and *All time* show
+more than the logs still hold. A log that cannot be read right now leaves its session as it was.
+Deleting `activity.json` costs one full read and everything older than the logs that are left.

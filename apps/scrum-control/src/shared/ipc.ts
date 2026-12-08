@@ -10,6 +10,7 @@
  * Only `import type` from `core/` appears here — no core code is bundled into the renderer.
  */
 
+import type { ActivityCell, ActivityDay, ActivityProject, ActivityReport } from '../core/activity/types.ts';
 import type { AppSettings } from '../core/model/settings.ts';
 import type { SessionStatus } from '../core/model/status.ts';
 import type { ProjectSection, ProjectView } from '../core/projects/types.ts';
@@ -29,6 +30,10 @@ import type { ProjectScrumSummary, ScrumCard, ScrumNotificationToggles } from '.
 import type { ContextPressure, HostId, ProjectRef, SessionId, SessionView } from '../core/model/types.ts';
 
 export type {
+  ActivityCell,
+  ActivityDay,
+  ActivityProject,
+  ActivityReport,
   AppSettings,
   ContextPressure,
   HostId,
@@ -54,7 +59,7 @@ export type {
 };
 
 /** The views of the main window, in the order of its navigation rail (Settings last). */
-export type MainTab = 'inbox' | 'active' | 'projects' | 'settings';
+export type MainTab = 'inbox' | 'active' | 'projects' | 'stats' | 'settings';
 
 /** How the window for a session was found — reported back so the UI can be honest (§7). */
 export type FocusMethod = 'vscode' | 'process-chain' | 'none';
@@ -247,6 +252,10 @@ export const IPC = {
   setCardLater: 'cc:set-card-later',
   getCardEvidence: 'cc:get-card-evidence',
   openCardEvidence: 'cc:open-card-evidence',
+  getActivity: 'cc:get-activity',
+  refreshActivity: 'cc:refresh-activity',
+  getFavourites: 'cc:get-favourites',
+  setFavourite: 'cc:set-favourite',
 
   // main → renderer (send)
   settingsChanged: 'cc:settings-changed',
@@ -255,6 +264,8 @@ export const IPC = {
   repositoryChanged: 'cc:repository-changed',
   updateStatusChanged: 'cc:update-status',
   inboxLaterChanged: 'cc:inbox-later-changed',
+  activityChanged: 'cc:activity-changed',
+  favouritesChanged: 'cc:favourites-changed',
   windowStateChanged: 'cc:window-state',
   navigate: 'cc:navigate',
 } as const;
@@ -278,6 +289,18 @@ export interface RendererApi {
   openInVsCode(key: string): Promise<ProjectActionResult>;
   /** Opens the project's folder in Explorer. */
   openProjectFolder(key: string): Promise<ProjectActionResult>;
+  /** The keys of the projects starred in the Projects view. Kept in the app, never written to a project. */
+  getFavourites(): Promise<string[]>;
+  setFavourite(key: string, isFavourite: boolean): Promise<string[]>;
+  onFavouritesChanged(listener: (keys: string[]) => void): () => void;
+
+  // activity
+  /** What the session logs say: the Statistics view's numbers and each project's last activity. */
+  getActivity(): Promise<ActivityReport>;
+  /** Looks at the session logs again unless that just happened; the result arrives as a change. */
+  refreshActivity(): Promise<void>;
+  /** Pushed while the logs are read, and whenever the report changed. */
+  onActivityChanged(listener: (report: ActivityReport) => void): () => void;
 
   // sessions
   focusSession(id: SessionId): Promise<FocusResult>;

@@ -3,7 +3,7 @@ import { surfaceToShow } from '../../src/main/surface.ts';
 
 describe('surfaceToShow', () => {
   it('reads the view from the --show flag', () => {
-    for (const view of ['inbox', 'active', 'projects', 'settings']) {
+    for (const view of ['inbox', 'active', 'projects', 'stats', 'settings']) {
       expect(surfaceToShow(['app.exe', '--show', view], null)).toBe(view);
     }
     expect(surfaceToShow(['app.exe', '--show', 'ACTIVE'], null)).toBe('active');

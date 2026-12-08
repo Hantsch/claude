@@ -1,0 +1,552 @@
+/* The Statistics view. Everything here is prefixed `sx-`; the shared vocabulary (card, stat, seg,
+   btn) is in ui.css. A project's colour is one of `--series-1..8` (styles.css) and follows the
+   project through every chart; numbers and names are always in the text colours, the colour
+   sits in a mark beside them. Fills that touch are separated by 2px of the card's surface. */
+
+/* ----------------------------------------------------------------- layout */
+
+/* The six figures: one row wide, two rows of three when the window is narrower. */
+.sx-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+/* The cards. Projects and the columns over time take the full width, the week and the models
+   share a row under them. A wide window (see the end of this file) puts the two small cards in a
+   column beside the two large ones instead, so nothing is stretched across the whole width. */
+.sx-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas:
+    'projects projects'
+    'time time'
+    'week models';
+  gap: var(--sp-4);
+}
+
+.sx-projects {
+  grid-area: projects;
+}
+
+.sx-over-time {
+  grid-area: time;
+}
+
+.sx-week {
+  grid-area: week;
+}
+
+.sx-models-card {
+  grid-area: models;
+}
+
+.sx-card > .card-head {
+  justify-content: space-between;
+}
+
+.sx-card > .card-body {
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}
+
+/* What a card's numbers are, or the readout of the mark pointed at. */
+.sx-aside {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sx-quiet {
+  margin: var(--sp-2) 0;
+  color: var(--text-dim);
+}
+
+.sx-foot {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.sx-note {
+  max-width: 760px;
+  margin: var(--sp-4) 0 0;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* The colour mark of a series, beside its name. */
+.sx-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* Stepping back while another series is pointed at. */
+.sx-dim {
+  opacity: 0.35;
+}
+
+.sx-slice,
+.sx-bar > span,
+.sx-rank-list > li,
+.sx-legend > li {
+  transition: opacity var(--ease);
+}
+
+/* ------------------------------------------------------------ the shares */
+
+/* The ring on the left, the ranked rows on the right; the rows go under it when it gets tight. */
+.sx-shares {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-6);
+}
+
+.sx-ring {
+  position: relative;
+  flex: none;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto;
+}
+
+.sx-ring svg {
+  display: block;
+}
+
+/* The surface shows between two slices. */
+.sx-slice {
+  stroke: var(--bg-raised);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* The total in the hole of the ring, or the slice pointed at. */
+.sx-ring-mid {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 46px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.sx-ring-value {
+  font: 600 22px / 1.15 var(--font-display);
+}
+
+.sx-ring-label {
+  max-width: 100%;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.sx-ring-share {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.sx-rank {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.sx-rank-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One project: mark, name, a bar against the largest, the value, the share. */
+.sx-rank-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 0.8fr) minmax(40px, 1fr) 64px 40px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-align: left;
+}
+
+button.sx-rank-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.sx-rank-name {
+  font-weight: 500;
+}
+
+.sx-rank-bar,
+.sx-model-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.sx-rank-bar > span,
+.sx-model-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 3px;
+}
+
+.sx-rank-value {
+  text-align: right;
+}
+
+.sx-rank-share {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-align: right;
+}
+
+.sx-more {
+  margin: var(--sp-2) 0 0 2px;
+}
+
+/* -------------------------------------------------------------- over time */
+
+.sx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-4);
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.sx-legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+}
+
+/* The value axis on the left, the plot beside it, the dates under the plot. */
+.sx-chart {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 200px auto;
+  column-gap: 6px;
+}
+
+.sx-yaxis {
+  position: relative;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.sx-yaxis > span {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+  white-space: nowrap;
+}
+
+.sx-plot {
+  position: relative;
+  min-width: 0;
+}
+
+.sx-gridline {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--row-divider);
+}
+
+.sx-gridline:first-of-type {
+  background: var(--border);
+}
+
+.sx-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+/* One column's lane: as wide as its share of the plot, the bar thin in its middle. The whole
+   lane answers the pointer, so a short bar is as easy to hit as a tall one. */
+.sx-slot {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 3px;
+}
+
+.sx-slot.dense {
+  padding: 0 1px;
+}
+
+.sx-slot.on {
+  background: var(--bg-hover);
+}
+
+/* The stack: the largest project at the bottom, 2px of surface between two projects, the top
+   rounded and the foot square on the baseline. */
+.sx-bar {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: 100%;
+  max-width: 28px;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+}
+
+.sx-bar > span {
+  flex: 0 0 0;
+  min-height: 0;
+}
+
+.sx-xaxis {
+  display: flex;
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* A label is centred under its column and may reach over the neighbours that have none. */
+.sx-xaxis > span {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* What the column pointed at holds: its day, its total, a line per project. */
+.sx-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 170px;
+  max-width: 340px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  box-shadow: 0 8px 24px -12px var(--bg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+
+.sx-tip.mid {
+  transform: translateX(-50%);
+}
+
+.sx-tip.start {
+  transform: translateX(14px);
+}
+
+.sx-tip.end {
+  transform: translateX(calc(-100% - 14px));
+}
+
+.sx-tip-title {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.sx-tip-total {
+  margin-bottom: 2px;
+  font: 600 var(--fs-lg) / 1.2 var(--font-display);
+}
+
+.sx-tip-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+/* --------------------------------------------------------- when you work */
+
+.sx-heat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sx-heat-line {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 8px;
+}
+
+.sx-heat-day {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.sx-heat-row {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.sx-heat-total {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+
+.sx-heat-hours {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+/* One hour. The ramp is one hue: the fuller, the more work. */
+.sx-cell {
+  display: block;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--bg-active);
+}
+
+.sx-cell.s0 {
+  background: var(--bg-hover);
+}
+
+.sx-cell.s1 {
+  background: color-mix(in srgb, var(--series-1) 24%, var(--bg-raised));
+}
+
+.sx-cell.s2 {
+  background: color-mix(in srgb, var(--series-1) 42%, var(--bg-raised));
+}
+
+.sx-cell.s3 {
+  background: color-mix(in srgb, var(--series-1) 62%, var(--bg-raised));
+}
+
+.sx-cell.s4 {
+  background: color-mix(in srgb, var(--series-1) 82%, var(--bg-raised));
+}
+
+.sx-cell.s5 {
+  background: var(--series-1);
+}
+
+.sx-heat-row > .sx-cell:hover {
+  outline: 2px solid var(--text);
+  outline-offset: -1px;
+}
+
+.sx-heat-key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-top: var(--sp-3);
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.sx-heat-key > .sx-cell {
+  width: 14px;
+  height: 10px;
+}
+
+.sx-heat-key > span:first-child {
+  margin-right: 3px;
+}
+
+.sx-heat-key > span:last-child {
+  margin-left: 3px;
+}
+
+/* ------------------------------------------------------------------ models */
+
+.sx-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sx-models > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(40px, 1.2fr) 56px 40px;
+  align-items: center;
+  gap: 10px;
+  text-align: right;
+}
+
+.sx-model-name {
+  text-align: left;
+}
+
+.sx-model-bar > span {
+  background: var(--series-1);
+}
+
+/* ------------------------------------------------------------- responsive */
+
+@media (min-width: 1600px) {
+  .sx-grid {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    grid-template-areas:
+      'projects week'
+      'time models';
+  }
+}
+
+@media (max-width: 1179px) {
+  .sx-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sx-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'projects'
+      'time'
+      'week'
+      'models';
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sx-slice,
+  .sx-bar > span,
+  .sx-rank-list > li,
+  .sx-legend > li {
+    transition: none;
+  }
+}

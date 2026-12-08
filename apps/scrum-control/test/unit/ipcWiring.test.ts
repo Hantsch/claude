@@ -116,6 +116,7 @@ describe('ipc wiring', () => {
       'diagnostics', 'getHostRoots', 'refreshModelWindows', 'refreshUpdateCheck', 'installUpdate',
       'onUpdateStatusChanged', 'refresh', 'copyText', 'quit', 'windowMinimize', 'windowToggleMaximize',
       'windowClose', 'getWindowState', 'onWindowStateChanged', 'onNavigate',
+      'getFavourites', 'setFavourite', 'onFavouritesChanged', 'getActivity', 'refreshActivity', 'onActivityChanged',
     ];
     expect(Object.keys(api).sort()).toEqual([...expected].sort());
   });

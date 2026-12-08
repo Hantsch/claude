@@ -4,6 +4,8 @@ import type { RepoProject } from '../../src/core/repository/types.ts';
 import type { ScrumCard } from '../../src/core/scrum/types.ts';
 import {
   ELSEWHERE,
+  HUB_FILTERS,
+  HUB_SORTS,
   attentionNotes,
   filterCounts,
   filterProjects,
@@ -11,15 +13,18 @@ import {
   groupProjects,
   hubProjects,
   hubSubtitle,
+  lastWorkedText,
   liveText,
   matchesSearch,
   nextLine,
   progressOf,
   projectFingerprint,
+  recencyGroup,
   sprintTone,
   statTiles,
   storyCounts,
   storyTone,
+  upcomingSprints,
   waitingCards,
   type HubProject,
 } from '../../src/renderer/lib/repoModel.ts';
@@ -257,8 +262,8 @@ describe('filter and search', () => {
   });
 
   it('counts each filter for the current search', () => {
-    expect(filterCounts(list, '')).toEqual({ all: 4, scrum: 2, 'needs-me': 1, running: 1, open: 1 });
-    expect(filterCounts(list, 'alp')).toEqual({ all: 1, scrum: 1, 'needs-me': 0, running: 1, open: 0 });
+    expect(filterCounts(list, '')).toEqual({ all: 4, favourites: 0, scrum: 2, 'needs-me': 1, running: 1, open: 1 });
+    expect(filterCounts(list, 'alp')).toEqual({ all: 1, favourites: 0, scrum: 1, 'needs-me': 0, running: 1, open: 0 });
   });
 });
 
@@ -280,6 +285,98 @@ describe('groupProjects', () => {
     expect(groups.map((g) => g.label)).toEqual(['a', 'b', ELSEWHERE]);
     expect(groups[1]?.projects.map((p) => p.name)).toEqual(['alpha', 'mid', 'Beta', 'zed']);
     expect(groups[1]?.needsMe).toBe(1);
+  });
+});
+
+describe('favourites and last activity', () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const repo = [repoProject('alpha'), repoProject('beta'), repoProject('gamma'), repoProject('delta'), repoProject('epsilon')];
+  const lastActivity = new Map([
+    ['c:/dev/alpha', NOW - 3 * DAY],
+    ['c:/dev/beta', NOW - 2 * HOUR],
+    ['c:/dev/gamma', NOW - 20 * DAY],
+    ['c:/dev/delta', NOW - 200 * DAY],
+  ]);
+  const list = hubProjects([], repo, {}, NOW, { favourites: ['c:/dev/gamma', 'c:/dev/gone'], lastActivity });
+
+  it('marks the starred projects and knows when each was last worked on', () => {
+    expect(list.filter((project) => project.isFavourite).map((project) => project.name)).toEqual(['gamma']);
+    expect(one(list, 'beta').lastActivityAt).toBe(NOW - 2 * HOUR);
+    expect(one(list, 'epsilon').lastActivityAt).toBeNull();
+    // Without the extras nothing is starred and nothing is known.
+    expect(hubProjects([], repo)[0]).toMatchObject({ isFavourite: false, lastActivityAt: null });
+  });
+
+  it('takes a live session over what the logs were last read to', () => {
+    const live = active('alpha', { sessions: [sessionIn('c:\\dev\\alpha', 'working', { lastActivityAt: NOW - 1_000 })] });
+    const old = active('beta', { sessions: [sessionIn('c:\\dev\\beta', 'done', { lastActivityAt: NOW - 9 * HOUR })] });
+    const joined = hubProjects([live, old], repo, {}, NOW, { lastActivity });
+    expect(one(joined, 'alpha').lastActivityAt).toBe(NOW - 1_000);
+    expect(one(joined, 'beta').lastActivityAt).toBe(NOW - 2 * HOUR);
+  });
+
+  it('offers a Favourites filter with its count', () => {
+    expect(HUB_FILTERS.map((entry) => entry.id)).toEqual(['all', 'favourites', 'scrum', 'needs-me', 'running', 'open']);
+    expect(filterProjects(list, 'favourites', '').map((project) => project.name)).toEqual(['gamma']);
+    expect(filterCounts(list, '').favourites).toBe(1);
+    expect(filterCounts(list, 'alp').favourites).toBe(0);
+  });
+
+  it('puts a starred project ahead of the others in its folder, behind the ones that need the owner', () => {
+    const urgent = hubProjects(
+      [],
+      [repoProject('alpha'), repoProject('gamma'), scrumRepo('zeta', { cards: [card({ holds: 'x' })] })],
+      {},
+      NOW,
+      { favourites: ['c:/dev/gamma'] },
+    );
+    expect(groupProjects(urgent)[0]?.projects.map((project) => project.name)).toEqual(['zeta', 'gamma', 'alpha']);
+    expect(groupProjects(urgent, 'name')[0]?.projects.map((project) => project.name)).toEqual(['alpha', 'gamma', 'zeta']);
+  });
+
+  it('lists by last activity under how long ago it was, never-worked-on projects last', () => {
+    expect(HUB_SORTS.map((entry) => entry.id)).toEqual(['urgency', 'latest', 'name']);
+    const groups = groupProjects(list, 'latest', NOW);
+    expect(groups.map((group) => [group.label, group.projects.map((project) => project.name)])).toEqual([
+      ['Today', ['beta']],
+      ['Last 7 days', ['alpha']],
+      ['Last 30 days', ['gamma']],
+      ['Longer ago', ['delta']],
+      ['No sessions yet', ['epsilon']],
+    ]);
+  });
+
+  it('draws the line between today and the days before at local midnight', () => {
+    const midnight = new Date(2026, 11, 7).getTime();
+    expect(recencyGroup(midnight, NOW)).toBe('Today');
+    expect(recencyGroup(midnight - 1, NOW)).toBe('Last 7 days');
+    expect(recencyGroup(midnight - 6 * DAY, NOW)).toBe('Last 7 days');
+    expect(recencyGroup(midnight - 6 * DAY - 1, NOW)).toBe('Last 30 days');
+    expect(recencyGroup(midnight - 29 * DAY - 1, NOW)).toBe('Longer ago');
+    expect(recencyGroup(null, NOW)).toBe('No sessions yet');
+  });
+
+  it('says how long ago a project was worked on', () => {
+    expect(lastWorkedText(NOW - 3 * HOUR, NOW)).toBe('3h ago');
+    expect(lastWorkedText(NOW - 12 * DAY, NOW)).toBe('12d ago');
+    expect(lastWorkedText(NOW + 5_000, NOW)).toBe('just now');
+    expect(lastWorkedText(null, NOW)).toBeNull();
+  });
+});
+
+describe('upcomingSprints', () => {
+  it('lists the planned sprints in their order, then the done ones not filed yet, and never the running one', () => {
+    const sprints = [
+      { id: 'S09', state: 'done' as const },
+      { id: 'S10', state: 'running' as const },
+      { id: 'S11', state: 'planned' as const },
+      { id: 'S12', state: 'planned' as const },
+    ];
+    const { planned, finished } = upcomingSprints(sprints);
+    expect(planned.map((sprint) => sprint.id)).toEqual(['S11', 'S12']);
+    expect(finished.map((sprint) => sprint.id)).toEqual(['S09']);
+    expect(upcomingSprints([])).toEqual({ planned: [], finished: [] });
   });
 });
 

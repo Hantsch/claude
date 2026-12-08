@@ -1,6 +1,8 @@
 /**
  * The page of one project: header with the actions, the figures, what runs now, what waits on
- * the owner, the roadmap, the stories with their sprint, the sprints and the live sessions.
+ * the owner, the next sprints, the roadmap, the stories with their sprint and the live sessions.
+ * The header stays in place while the page scrolls. The next sprints sit beside "Waiting on you"
+ * when the window is wide enough for three columns, else above the roadmap.
  *
  * The header, the figures, Now and Waiting come from what the hub already knows, so the page
  * is there the moment it opens; the roadmap, the stories and the sprints arrive with
@@ -12,20 +14,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDetail } from '../../../shared/ipc.ts';
 import { api } from '../../api.ts';
 import { useAppData } from '../../data.tsx';
+import { lastActivityByProject } from '../../lib/activityModel.ts';
+import { formatDateTime } from '../../lib/format.ts';
 import { inboxKey } from '../../lib/inboxModel.ts';
-import { hubProjects, liveText, projectFingerprint, statTiles } from '../../lib/repoModel.ts';
+import { hubProjects, lastWorkedText, liveText, projectFingerprint, statTiles } from '../../lib/repoModel.ts';
 import { Chip } from '../ui/Chip.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { Icon } from '../ui/Icon.tsx';
+import { StickyHeader } from '../ui/StickyHeader.tsx';
 import { ViewHeader } from '../ui/ViewHeader.tsx';
+import { useMediaQuery } from '../ui/hooks.ts';
 import { NowSection, SessionsSection, WaitingSection } from './PageSections.tsx';
 import { RoadmapSection } from './RoadmapSection.tsx';
-import { SprintsSection, StoriesSection } from './StoriesSection.tsx';
+import { NextSprintsSection, StoriesSection } from './StoriesSection.tsx';
 import { LiveDot, useFlash } from './parts.tsx';
 import '../../projects-view.css';
 
 /** How often the detail is read again while the page is shown. */
 const DETAIL_REFRESH_MS = 15_000;
+
+/** From this window width on, the next sprints fit beside "Now" and "Waiting on you". */
+const THREE_COLUMNS = '(min-width: 1680px)';
 
 type Load = 'loading' | 'ready' | 'missing' | 'failed';
 
@@ -33,19 +42,21 @@ const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
 
 export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.Element {
-  const { projects, repo, later, now, navigate } = useAppData();
+  const { projects, repo, later, favourites, setFavourite, activity, now, navigate } = useAppData();
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [load, setLoad] = useState<Load>('loading');
   const { flash, run } = useFlash();
+  const isWide = useMediaQuery(THREE_COLUMNS);
 
+  const extras = useMemo(() => ({ favourites, lastActivity: lastActivityByProject(activity) }), [favourites, activity]);
   const hub = useMemo(
-    () => hubProjects(projects, repo.projects, later, now).find((project) => project.key === projectKey) ?? null,
-    [projects, repo.projects, later, now, projectKey],
+    () => hubProjects(projects, repo.projects, later, now, extras).find((project) => project.key === projectKey) ?? null,
+    [projects, repo.projects, later, now, extras, projectKey],
   );
   // Until the hub knows the project (a page opened from a message), the detail's own project stands in.
   const project = useMemo(
-    () => hub ?? (detail === null ? null : (hubProjects([], [detail.project], later, now)[0] ?? null)),
-    [hub, detail, later, now],
+    () => hub ?? (detail === null ? null : (hubProjects([], [detail.project], later, now, extras)[0] ?? null)),
+    [hub, detail, later, now, extras],
   );
   const fingerprint = projectFingerprint(hub);
 
@@ -145,38 +156,52 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
   const scrumDetail = detail?.detail ?? null;
   const cards = project.cards;
   const live = liveText(project);
+  const worked = lastWorkedText(project.lastActivityAt, now);
   const reading = load === 'loading';
+  const nextSprints = <NextSprintsSection detail={scrumDetail} loading={reading} unassigned={project.stories.unassigned} />;
 
   return (
     <div className="view rp-page">
-      {backButton}
-      <ViewHeader
-        title={project.name}
-        subtitle={
+      <StickyHeader>
+        {backButton}
+        <ViewHeader
+          title={project.name}
+          subtitle={
+            <button
+              type="button"
+              className="rp-path"
+              title="Copy path"
+              onClick={() => run(() => api.copyText(project.path), 'Path copied')}
+            >
+              <span className="mono ellipsis">{project.path}</span>
+              <Icon name="copy" size={12} />
+            </button>
+          }
+        >
+          <button type="button" className="btn primary" onClick={() => run(() => api.openInVsCode(projectKey), 'Opening in VS Code')}>
+            <Icon name="vscode" />
+            Open in VS Code
+          </button>
+          <button type="button" className="btn" onClick={() => run(() => api.openProjectFolder(projectKey), 'Opened the folder')}>
+            <Icon name="folder" />
+            Open folder
+          </button>
+          <button type="button" className="btn" onClick={() => run(() => api.copyText(project.path), 'Path copied')}>
+            <Icon name="copy" />
+            Copy path
+          </button>
           <button
             type="button"
-            className="rp-path"
-            title="Copy path"
-            onClick={() => run(() => api.copyText(project.path), 'Path copied')}
+            className={`icon-btn rp-fav${project.isFavourite ? ' on' : ''}`}
+            title={project.isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+            aria-label={project.isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+            aria-pressed={project.isFavourite}
+            onClick={() => setFavourite(projectKey, !project.isFavourite)}
           >
-            <span className="mono ellipsis">{project.path}</span>
-            <Icon name="copy" size={12} />
+            <Icon name="star" filled={project.isFavourite} />
           </button>
-        }
-      >
-        <button type="button" className="btn primary" onClick={() => run(() => api.openInVsCode(projectKey), 'Opening in VS Code')}>
-          <Icon name="vscode" />
-          Open in VS Code
-        </button>
-        <button type="button" className="btn" onClick={() => run(() => api.openProjectFolder(projectKey), 'Opened the folder')}>
-          <Icon name="folder" />
-          Open folder
-        </button>
-        <button type="button" className="btn" onClick={() => run(() => api.copyText(project.path), 'Path copied')}>
-          <Icon name="copy" />
-          Copy path
-        </button>
-      </ViewHeader>
+        </ViewHeader>
+      </StickyHeader>
 
       <div className="rp-meta">
         <div className="rp-meta-chips">
@@ -200,6 +225,11 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
           )}
           {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
           {project.needsMe && <Chip tone="warn">needs you</Chip>}
+          {worked !== null && (
+            <span className="rp-worked" title={`Last worked on ${formatDateTime(project.lastActivityAt)}`}>
+              last worked on {worked}
+            </span>
+          )}
         </div>
         {flash !== null && (
           <span className={`rp-flash inline${flash.ok ? '' : ' bad'}`} role="status">
@@ -234,7 +264,7 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
             ))}
           </div>
 
-          <div className="rp-top-grid">
+          <div className={`rp-top-grid${isWide ? ' three' : ''}`}>
             <NowSection scrum={scrum} active={project.active} now={now} />
             <WaitingSection
               projectKey={projectKey}
@@ -244,12 +274,13 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
               onOpenCard={(cardId) => navigate({ tab: 'inbox', projectKey, cardKey: inboxKey(projectKey, cardId) })}
               onOpenInbox={() => navigate({ tab: 'inbox', projectKey })}
             />
+            {isWide && nextSprints}
           </div>
 
-          <div className="rp-cols">
+          <div className={`rp-cols${isWide ? ' two' : ''}`}>
+            {!isWide && nextSprints}
             <RoadmapSection scrum={scrum} detail={scrumDetail} loading={reading} />
             <StoriesSection detail={scrumDetail} loading={reading} />
-            <SprintsSection detail={scrumDetail} loading={reading} />
           </div>
         </>
       ) : (

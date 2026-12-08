@@ -2,7 +2,7 @@
 
 import type { MainTab } from '../shared/ipc.ts';
 
-const VIEWS: readonly string[] = ['inbox', 'active', 'projects', 'settings'];
+const VIEWS: readonly string[] = ['inbox', 'active', 'projects', 'stats', 'settings'];
 
 /**
  * The view to open on, or null for the renderer's own default (the view used last). The window

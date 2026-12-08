@@ -75,6 +75,36 @@
   margin-left: auto;
 }
 
+/* The head of a view that stays at its top edge while the view scrolls: <StickyHeader>, the
+   first child of the `.view`. It repeats the view's padding inside itself and reaches to the
+   view's edges, so nothing shows beside or above it; `.stuck` (the view is scrolled) draws the
+   line under it. Its height never changes, so sticking moves nothing.
+   A sticky box is held at the scroller's content edge, which lies the view's top padding below
+   its top edge; the negative `top` lets it stay where the negative margin of the mark put it. */
+.view-sticky-mark {
+  height: 0;
+  margin-top: calc(var(--sp-5) * -1);
+}
+
+.view-sticky {
+  position: sticky;
+  top: calc(var(--sp-5) * -1);
+  z-index: 5;
+  margin: 0 calc(var(--sp-6) * -1) var(--sp-2);
+  padding: var(--sp-5) var(--sp-6) var(--sp-3);
+  border-bottom: 1px solid transparent;
+  background: var(--bg);
+  transition: border-color var(--ease);
+}
+
+.view-sticky.stuck {
+  border-bottom-color: var(--border);
+}
+
+.view-sticky .view-header {
+  margin-bottom: 0;
+}
+
 /* ------------------------------------------------------------------ card */
 
 /* A raised surface on the calm ground. */

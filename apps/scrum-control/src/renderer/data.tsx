@@ -1,15 +1,18 @@
 /**
  * The window's data, in one place. `AppDataProvider` is the only code that subscribes to main
- * (projects, repository, snoozed cards, window state, update status, navigation); the views
- * read the finished values with `useAppData()` and hold nothing but what is on their screen.
+ * (projects, repository, snoozed cards, favourites, activity, window state, update status,
+ * navigation); the views read the finished values with `useAppData()` and hold nothing but what
+ * is on their screen.
  *
  * The repository is re-read when it is stale: once on mount, and when the window regains focus
  * more than a minute after the last scan, so a project created meanwhile shows up without a
- * click.
+ * click. The session logs are looked at again when a view that shows them (Projects, Statistics)
+ * opens or the window regains focus on one; main skips a look that just happened.
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  ActivityReport,
   InboxLater,
   MainTab,
   NavigateTarget,
@@ -20,7 +23,7 @@ import type {
 } from '../shared/ipc.ts';
 import { api } from './api.ts';
 
-export const VIEWS: readonly MainTab[] = ['inbox', 'active', 'projects', 'settings'];
+export const VIEWS: readonly MainTab[] = ['inbox', 'active', 'projects', 'stats', 'settings'];
 
 /** Where the current view is remembered, so a reopened window lands where it was left. */
 export const VIEW_KEY = 'scrum-control.view';
@@ -29,6 +32,19 @@ export const VIEW_KEY = 'scrum-control.view';
 export const REPO_STALE_MS = 60_000;
 
 const EMPTY_REPO: RepoState = { roots: [], suggestions: [], projects: [], scanning: false, scannedAt: null, errors: [] };
+
+const EMPTY_ACTIVITY: ActivityReport = {
+  indexing: false,
+  filesDone: 0,
+  filesTotal: 0,
+  sessions: 0,
+  scannedAt: null,
+  projects: [],
+  days: [],
+};
+
+/** The views that show something read from the session logs. */
+const usesActivity = (view: MainTab): boolean => view === 'projects' || view === 'stats';
 
 export interface AppData {
   /** The active projects: an open VS Code window or a live session. */
@@ -39,6 +55,11 @@ export interface AppData {
   repo: RepoState;
   /** Cards snoozed with "Later", by `<projectKey>#<cardId>`. */
   later: InboxLater;
+  /** The keys of the projects starred in the Projects view. */
+  favourites: readonly string[];
+  setFavourite: (projectKey: string, isFavourite: boolean) => void;
+  /** What the session logs say: the statistics, and when each project was last worked on. */
+  activity: ActivityReport;
   /** The clock, on a 5 s beat: relative times stay honest between events. */
   now: number;
   view: MainTab;
@@ -87,6 +108,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [repo, setRepo] = useState<RepoState>(EMPTY_REPO);
   const [later, setLater] = useState<InboxLater>({});
+  const [favourites, setFavourites] = useState<readonly string[]>([]);
+  const [activity, setActivity] = useState<ActivityReport>(EMPTY_ACTIVITY);
   const [now, setNow] = useState(() => Date.now());
   const [windowState, setWindowState] = useState<WindowState>({ maximized: false, focused: true });
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
@@ -101,13 +124,24 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
     remember(next.tab);
   }, []);
 
-  // The repository state as the focus listener sees it, and one refresh at a time.
+  const setFavourite = useCallback((projectKey: string, isFavourite: boolean): void => {
+    void api.setFavourite(projectKey, isFavourite).then(setFavourites).catch(() => undefined);
+  }, []);
+
+  // The repository state and the view as the focus listener sees them, and one refresh at a time.
   const repoRef = useRef(repo);
   repoRef.current = repo;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const refreshing = useRef(false);
 
   useEffect(() => {
+    if (usesActivity(view)) void api.refreshActivity().catch(() => undefined);
+  }, [view]);
+
+  useEffect(() => {
     const refreshIfStale = (): void => {
+      if (usesActivity(viewRef.current)) void api.refreshActivity().catch(() => undefined);
       const scannedAt = repoRef.current.scannedAt;
       if (refreshing.current || repoRef.current.scanning) return;
       if (scannedAt !== null && Date.now() - scannedAt <= REPO_STALE_MS) return;
@@ -133,6 +167,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
     const offRepo = api.onRepositoryChanged(setRepo);
     void api.getInboxLater().then(setLater);
     const offLater = api.onInboxLaterChanged(setLater);
+    void api.getFavourites().then(setFavourites);
+    const offFavourites = api.onFavouritesChanged(setFavourites);
+    void api.getActivity().then(setActivity);
+    const offActivity = api.onActivityChanged(setActivity);
     void api.getWindowState().then(setWindowState);
     const offWindow = api.onWindowStateChanged(setWindowState);
     void api.diagnostics().then((info) => {
@@ -148,6 +186,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
       offProjects();
       offRepo();
       offLater();
+      offFavourites();
+      offActivity();
       offWindow();
       offUpdate();
       offNavigate();
@@ -157,8 +197,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
   }, [navigate]);
 
   const value = useMemo<AppData>(
-    () => ({ projects, projectsLoaded, repo, later, now, view, target, navigate, windowState, update, version }),
-    [projects, projectsLoaded, repo, later, now, view, target, navigate, windowState, update, version],
+    () => ({
+      projects,
+      projectsLoaded,
+      repo,
+      later,
+      favourites,
+      setFavourite,
+      activity,
+      now,
+      view,
+      target,
+      navigate,
+      windowState,
+      update,
+      version,
+    }),
+    [projects, projectsLoaded, repo, later, favourites, setFavourite, activity, now, view, target, navigate, windowState, update, version],
   );
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }

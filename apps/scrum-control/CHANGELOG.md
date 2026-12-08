@@ -23,7 +23,23 @@ section on release.
   starts VS Code when the project has no open window.
 - "Projects" (open windows and live sessions) is now **Active**, and shows a project's live
   sessions with Jump.
-- Settings are grouped into sections; Updates come first.
+- **New Statistics view** (`Ctrl+4`; Settings is now `Ctrl+5`): how much you worked on which
+  project - a ring with a ranked list - the work per day coloured by project, when in the week you
+  work, and the models. Choose the measure (time, sessions, prompts, tokens) and the range (7, 30,
+  90 days, all time). The numbers come from the Claude Code session logs on your machine: only
+  times, counts and token numbers are read, never what was said, and nothing leaves the machine.
+  The first start reads every log once, in the background. Claude Code removes its logs after
+  about 30 days, so the view starts with about a month and keeps the numbers from then on.
+- **Projects: sort and favourites.** Sort the tiles by *Needs me first*, *Last worked on* or
+  *Name*; every tile shows when the project was last worked on. Star a project (the star appears
+  when you point at its tile, and sits in the page's head) and use the new *Favourites* filter.
+  The search box is larger and grows with the window, and the head with search and filters stays
+  in place while you scroll.
+- **Project page:** the head stays in place while you scroll. "Sprints" is now **Next sprints** -
+  the planned sprints in their order, the first marked "next" - and moved up: beside "Waiting on
+  you" in a wide window, above the roadmap otherwise.
+- Settings are grouped into sections; Updates come first. In a wide window they sit in the middle
+  instead of at the left edge.
 - The notifications master switch now silences the sprint toasts too, not only the session
   toasts.
 - **Updates are on by default.** An install that still had the old default (off) is switched on

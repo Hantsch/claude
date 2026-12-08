@@ -1,6 +1,6 @@
 /**
- * The navigation rail: brand, the three working views with their counts, and at the foot the
- * update pill, Settings and the version. Dark in both colour schemes. A drag region (the window
+ * The navigation rail: brand, the three working views with their counts, Statistics, and at the
+ * foot the update pill, Settings and the version. Dark in both colour schemes. A drag region (the window
  * is frameless); every button opts out of dragging in shell.css.
  */
 
@@ -45,8 +45,9 @@ const ITEMS: readonly Item[] = [
   { view: 'inbox', label: 'Inbox', icon: 'inbox', key: '1' },
   { view: 'active', label: 'Active', icon: 'pulse', key: '2' },
   { view: 'projects', label: 'Projects', icon: 'grid', key: '3' },
+  { view: 'stats', label: 'Statistics', icon: 'chart', key: '4' },
 ];
-const SETTINGS: Item = { view: 'settings', label: 'Settings', icon: 'gear', key: '4' };
+const SETTINGS: Item = { view: 'settings', label: 'Settings', icon: 'gear', key: '5' };
 
 export function Rail(): React.JSX.Element {
   const { projects, repo, later, now, view, navigate, update, version } = useAppData();
@@ -119,6 +120,7 @@ export function Rail(): React.JSX.Element {
             {known}
           </span>,
         )}
+        {item(ITEMS[3]!, null)}
       </div>
 
       <div className="rail-foot">

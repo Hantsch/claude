@@ -7,6 +7,7 @@
  */
 
 import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron';
+import type { ActivityService } from '../core/activity/service.ts';
 import type { WindowSource } from '../core/context/windowSource.ts';
 import type { UpdateService } from '../core/updates/updateService.ts';
 import type { ControlEngine } from '../core/engine.ts';
@@ -15,9 +16,11 @@ import type { ProjectsService } from '../core/projects/service.ts';
 import type { RepositoryService } from '../core/repository/service.ts';
 import type { SessionId } from '../core/model/types.ts';
 import { answerCard, evidenceFile, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
+import type { FavouritesStore } from './favouritesStore.ts';
 import { inboxKey, type InboxStore } from './inboxStore.ts';
 import {
   IPC,
+  type ActivityReport,
   type CardActionResult,
   type DiagnosticsInfo,
   type FocusResult,
@@ -62,7 +65,14 @@ export interface IpcDeps {
   inbox: InboxStore;
   /** Called after the snoozed cards changed, so the taskbar count can follow. */
   onInboxChanged?: () => void;
+  /** What the session logs say about the owner's work. */
+  activity: ActivityService;
+  /** The projects starred in the Projects view. */
+  favourites: FavouritesStore;
 }
+
+/** A pass over the session logs younger than this answers a view that asks for a fresh one. */
+const ACTIVITY_FRESH_MS = 30_000;
 
 /** A project as the handlers see it, whichever list it came from. */
 interface KnownProject {
@@ -131,6 +141,26 @@ export function registerIpc(deps: IpcDeps): void {
     if (!project) return { ok: false, message: 'That project is no longer shown.' };
     const failure = await shell.openPath(project.path);
     return failure === '' ? { ok: true, message: `Opened ${project.path}` } : { ok: false, message: failure };
+  });
+
+  // A star belongs to a project main knows; one on a project that is gone can still be taken off.
+  ipcMain.handle(IPC.getFavourites, (): string[] => deps.favourites.get());
+
+  ipcMain.handle(IPC.setFavourite, (_event, key: unknown, isFavourite: unknown): string[] => {
+    const project = projectOf(key);
+    const starred = project?.key ?? (isFavourite !== true && typeof key === 'string' ? key : null);
+    if (starred === null) return deps.favourites.get();
+    const keys = deps.favourites.set(starred, isFavourite === true);
+    broadcast(IPC.favouritesChanged, keys);
+    return keys;
+  });
+
+  // --- Activity: read from the session logs by `core/activity`, nothing here names a file. ---
+
+  ipcMain.handle(IPC.getActivity, (): ActivityReport => deps.activity.getReport());
+
+  ipcMain.handle(IPC.refreshActivity, async (): Promise<void> => {
+    await deps.activity.refresh({ maxAgeMs: ACTIVITY_FRESH_MS });
   });
 
   // A native folder dialog: the one place a path comes from the user, and it goes back to the

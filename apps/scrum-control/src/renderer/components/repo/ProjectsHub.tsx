@@ -1,15 +1,18 @@
 /**
  * The Projects view (CONCEPT section 3): every project of the repository folders - and the
- * active ones outside them - as tiles under a heading per folder, with search and filters, and
- * the page of one project when the navigation target names it. The tiles come from
- * `hubProjects` (lib/repoModel.ts); this file only holds what is on screen.
+ * active ones outside them - as tiles under a heading per folder, with search, filters and an
+ * order (needs me first, last worked on, name), and the page of one project when the navigation
+ * target names it. The tiles come from `hubProjects` (lib/repoModel.ts); this file only holds
+ * what is on screen. The head with the search stays in place while the tiles scroll.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api.ts';
 import { useAppData } from '../../data.tsx';
+import { lastActivityByProject } from '../../lib/activityModel.ts';
 import {
   HUB_FILTERS,
+  HUB_SORTS,
   filterCounts,
   filterProjects,
   groupProjects,
@@ -17,10 +20,13 @@ import {
   hubSubtitle,
   type HubFilter,
   type HubProject,
+  type HubSort,
 } from '../../lib/repoModel.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { Icon } from '../ui/Icon.tsx';
+import { StickyHeader } from '../ui/StickyHeader.tsx';
 import { ViewHeader } from '../ui/ViewHeader.tsx';
+import { useStoredChoice } from '../ui/hooks.ts';
 import { AddFolder } from './AddFolder.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
 import { ProjectTile } from './ProjectTile.tsx';
@@ -31,6 +37,10 @@ import '../../repo.css';
 let rememberedFilter: HubFilter = 'all';
 let rememberedQuery = '';
 let rememberedScroll = 0;
+
+/** Where the order of the tiles is remembered across restarts. */
+const SORT_KEY = 'scrum-control.hubSort';
+const SORTS: readonly HubSort[] = HUB_SORTS.map((entry) => entry.id);
 
 export function ProjectsHub(): React.JSX.Element {
   const { target } = useAppData();
@@ -44,8 +54,9 @@ const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
 
 function Hub(): React.JSX.Element {
-  const { projects, projectsLoaded, repo, later, now, navigate } = useAppData();
+  const { projects, projectsLoaded, repo, later, favourites, setFavourite, activity, now, navigate } = useAppData();
   const [filter, setFilterState] = useState<HubFilter>(rememberedFilter);
+  const [sort, setSort] = useStoredChoice<HubSort>(SORT_KEY, SORTS, 'urgency');
   const [query, setQueryState] = useState(rememberedQuery);
   const [rescanning, setRescanning] = useState(false);
   const { flash, run } = useFlash();
@@ -79,10 +90,14 @@ function Hub(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const all = useMemo(() => hubProjects(projects, repo.projects, later, now), [projects, repo.projects, later, now]);
+  const lastActivity = useMemo(() => lastActivityByProject(activity), [activity]);
+  const all = useMemo(
+    () => hubProjects(projects, repo.projects, later, now, { favourites, lastActivity }),
+    [projects, repo.projects, later, now, favourites, lastActivity],
+  );
   const counts = useMemo(() => filterCounts(all, query), [all, query]);
   const shown = useMemo(() => filterProjects(all, filter, query), [all, filter, query]);
-  const groups = useMemo(() => groupProjects(shown), [shown]);
+  const groups = useMemo(() => groupProjects(shown, sort, now), [shown, sort, now]);
   const scanning = rescanning || repo.scanning;
 
   const rescan = (): void => {
@@ -153,8 +168,11 @@ function Hub(): React.JSX.Element {
           </button>
         }
       >
-        {query.trim() !== '' ? `Nothing matches "${query.trim()}"` : 'No project fits this filter'}
-        {filter !== 'all' ? ` among ${HUB_FILTERS.find((f) => f.id === filter)?.label.toLowerCase() ?? ''} projects.` : '.'}
+        {filter === 'favourites' && query.trim() === ''
+          ? 'No project is starred yet. Point at a tile and click its star to keep it here.'
+          : `${query.trim() !== '' ? `Nothing matches "${query.trim()}"` : 'No project fits this filter'}${
+              filter !== 'all' ? ` among ${HUB_FILTERS.find((f) => f.id === filter)?.label.toLowerCase() ?? ''} projects.` : '.'
+            }`}
       </EmptyState>
     );
   } else {
@@ -183,9 +201,11 @@ function Hub(): React.JSX.Element {
                 <ProjectTile
                   key={project.key}
                   project={project}
+                  now={now}
                   onOpen={() => open(project)}
                   onVsCode={() => vscode(project)}
                   onFolder={() => folder(project)}
+                  onFavourite={() => setFavourite(project.key, !project.isFavourite)}
                 />
               ))}
             </ul>
@@ -203,50 +223,64 @@ function Hub(): React.JSX.Element {
         rememberedScroll = event.currentTarget.scrollTop;
       }}
     >
-      <ViewHeader title="Projects" subtitle={hubSubtitle(all, repo.scannedAt, now)}>
-        <label className="search">
-          <Icon name="search" />
-          <input
-            ref={search}
-            type="search"
-            value={query}
-            placeholder="Search projects"
-            aria-label="Search projects"
-            spellCheck={false}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              if (query !== '') setQuery('');
-              else event.currentTarget.blur();
-            }}
-          />
-          {query === '' && <span className="kbd rp-slash" aria-hidden="true">/</span>}
-        </label>
-        <div className="seg" role="group" aria-label="Filter projects">
-          {HUB_FILTERS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={filter === entry.id ? 'on' : ''}
-              aria-pressed={filter === entry.id}
-              onClick={() => setFilter(entry.id)}
-            >
-              {entry.label} <span className="rp-count tabular">{counts[entry.id]}</span>
-            </button>
-          ))}
+      <StickyHeader>
+        <ViewHeader title="Projects" subtitle={hubSubtitle(all, repo.scannedAt, now)}>
+          <button
+            type="button"
+            className={`btn small${scanning ? ' spin' : ''}`}
+            onClick={rescan}
+            disabled={scanning}
+            title="Look for projects again"
+          >
+            <Icon name="refresh" size={14} />
+            {scanning ? 'Scanning' : 'Rescan'}
+          </button>
+        </ViewHeader>
+        <div className="rp-toolbar">
+          <label className="search rp-search">
+            <Icon name="search" />
+            <input
+              ref={search}
+              type="search"
+              value={query}
+              placeholder="Search projects"
+              aria-label="Search projects"
+              spellCheck={false}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                if (query !== '') setQuery('');
+                else event.currentTarget.blur();
+              }}
+            />
+            {query === '' && <span className="kbd rp-slash" aria-hidden="true">/</span>}
+          </label>
+          <div className="seg" role="group" aria-label="Filter projects">
+            {HUB_FILTERS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={filter === entry.id ? 'on' : ''}
+                aria-pressed={filter === entry.id}
+                onClick={() => setFilter(entry.id)}
+              >
+                {entry.label} <span className="rp-count tabular">{counts[entry.id]}</span>
+              </button>
+            ))}
+          </div>
+          <label className="rp-sort">
+            <span>Sort</span>
+            <select value={sort} aria-label="Sort projects" onChange={(event) => setSort(event.target.value as HubSort)}>
+              {HUB_SORTS.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <button
-          type="button"
-          className={`btn small${scanning ? ' spin' : ''}`}
-          onClick={rescan}
-          disabled={scanning}
-          title="Look for projects again"
-        >
-          <Icon name="refresh" size={14} />
-          {scanning ? 'Scanning' : 'Rescan'}
-        </button>
-      </ViewHeader>
+      </StickyHeader>
 
       {flash !== null && (
         <div className={`rp-flash${flash.ok ? '' : ' bad'}`} role="status">

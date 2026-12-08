@@ -1,12 +1,13 @@
 /**
  * The Projects view as data (CONCEPT section 3): every project of the repository folders joined
- * with its active counterpart, the filters, the search and the grouping of the hub, and what the
- * project page derives from one project's state. Pure: the projects, the snoozes and the clock
- * come in as arguments, so all of it is tested without a window.
+ * with its active counterpart, the filters, the search, the orders and the grouping of the hub,
+ * and what the project page derives from one project's state. Pure: the projects, the snoozes,
+ * the stars, the last activity and the clock come in as arguments, so all of it is tested without
+ * a window.
  */
 
 import type { ProjectView } from '../../core/projects/types.ts';
-import type { RepoProject, StoryView } from '../../core/repository/types.ts';
+import type { RepoProject, SprintView, StoryView } from '../../core/repository/types.ts';
 import type { ProjectScrumSummary, ScrumCard } from '../../core/scrum/types.ts';
 import type { InboxLater } from '../../shared/ipc.ts';
 import { formatAge } from './format.ts';
@@ -52,16 +53,38 @@ export interface HubProject {
   /** `M2 Payments`, the roadmap's current milestone. */
   milestone: string | null;
   error: string | null;
+  /** The owner starred it. */
+  isFavourite: boolean;
+  /** When a session last worked on it (ms): from the session logs and the live sessions; null = never seen. */
+  lastActivityAt: number | null;
 }
 
-export type HubFilter = 'all' | 'scrum' | 'needs-me' | 'running' | 'open';
+/** What the hub knows beyond the projects themselves: the stars and the session logs. */
+export interface HubExtras {
+  /** The keys of the starred projects. */
+  favourites?: Iterable<string>;
+  /** When each project was last worked on, by project key. */
+  lastActivity?: ReadonlyMap<string, number>;
+}
+
+export type HubFilter = 'all' | 'favourites' | 'scrum' | 'needs-me' | 'running' | 'open';
 
 export const HUB_FILTERS: readonly { id: HubFilter; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'favourites', label: 'Favourites' },
   { id: 'scrum', label: 'ai-scrum' },
   { id: 'needs-me', label: 'Needs me' },
   { id: 'running', label: 'Running' },
   { id: 'open', label: 'Open' },
+];
+
+/** The order of the tiles. */
+export type HubSort = 'urgency' | 'latest' | 'name';
+
+export const HUB_SORTS: readonly { id: HubSort; label: string }[] = [
+  { id: 'urgency', label: 'Needs me first' },
+  { id: 'latest', label: 'Last worked on' },
+  { id: 'name', label: 'Name' },
 ];
 
 const lastSegment = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path;
@@ -139,9 +162,16 @@ export function hubProjects(
   repo: readonly RepoProject[],
   later: InboxLater = {},
   now = 0,
+  extras: HubExtras = {},
 ): HubProject[] {
   const activeByKey = new Map(active.map((project) => [project.key, project]));
   const labels = rootLabels(repo);
+  const favourites = new Set(extras.favourites ?? []);
+  // A live session is newer than what the logs were last read to.
+  const lastActivity = (key: string, view: ProjectView | null): number | null => {
+    const times = [extras.lastActivity?.get(key) ?? null, ...(view?.sessions ?? []).map((session) => session.lastActivityAt)];
+    return times.reduce<number | null>((latest, at) => (at !== null && (latest === null || at > latest) ? at : latest), null);
+  };
 
   const build = (
     base: { key: string; name: string; path: string; group: string; elsewhere: boolean; branch: string | null; hasScrum: boolean; error: string | null },
@@ -165,6 +195,8 @@ export function hubProjects(
       stories: { open: scrum?.backlog.open ?? 0, unassigned: scrum?.backlog.unplanned ?? 0 },
       progress: progressOf(scrum),
       milestone: milestoneLabel(scrum),
+      isFavourite: favourites.has(base.key),
+      lastActivityAt: lastActivity(base.key, view),
     };
   };
 
@@ -222,6 +254,8 @@ const matchesFilter = (project: HubProject, filter: HubFilter): boolean => {
   switch (filter) {
     case 'all':
       return true;
+    case 'favourites':
+      return project.isFavourite;
     case 'scrum':
       return project.hasScrum;
     case 'needs-me':
@@ -258,7 +292,14 @@ export function filterProjects(list: readonly HubProject[], filter: HubFilter, q
 export function filterCounts(list: readonly HubProject[], query: string): Record<HubFilter, number> {
   const searched = list.filter((project) => matchesSearch(project, query));
   const count = (filter: HubFilter): number => searched.filter((project) => matchesFilter(project, filter)).length;
-  return { all: count('all'), scrum: count('scrum'), 'needs-me': count('needs-me'), running: count('running'), open: count('open') };
+  return {
+    all: count('all'),
+    favourites: count('favourites'),
+    scrum: count('scrum'),
+    'needs-me': count('needs-me'),
+    running: count('running'),
+    open: count('open'),
+  };
 }
 
 // --- Groups ---
@@ -270,17 +311,59 @@ export interface HubGroup {
   needsMe: number;
 }
 
-/** Needs me first, then the active ones, then by name. */
+const byName = (a: HubProject, b: HubProject): number =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+
+/** Needs me first, then the starred ones, then the active ones, then by name. */
 function byUrgency(a: HubProject, b: HubProject): number {
   return (
     Number(b.needsMe) - Number(a.needsMe) ||
+    Number(b.isFavourite) - Number(a.isFavourite) ||
     Number(b.isActive) - Number(a.isActive) ||
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
+    byName(a, b)
   );
 }
 
-/** The groups in display order (by label, "Open elsewhere" last), each ordered by urgency. */
-export function groupProjects(list: readonly HubProject[]): HubGroup[] {
+/** The most recently worked on first; a project no session ever ran in comes last. */
+function byLatest(a: HubProject, b: HubProject): number {
+  return (b.lastActivityAt ?? -Infinity) - (a.lastActivityAt ?? -Infinity) || byName(a, b);
+}
+
+/** The headings of the "Last worked on" order, newest first. */
+export const RECENCY_GROUPS = ['Today', 'Last 7 days', 'Last 30 days', 'Longer ago', 'No sessions yet'] as const;
+
+const DAY_MS = 86_400_000;
+
+/** Which of `RECENCY_GROUPS` a last activity falls under. */
+export function recencyGroup(lastActivityAt: number | null, now: number): (typeof RECENCY_GROUPS)[number] {
+  if (lastActivityAt === null) return 'No sessions yet';
+  const today = new Date(now);
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  if (lastActivityAt >= midnight) return 'Today';
+  if (lastActivityAt >= midnight - 6 * DAY_MS) return 'Last 7 days';
+  if (lastActivityAt >= midnight - 29 * DAY_MS) return 'Last 30 days';
+  return 'Longer ago';
+}
+
+/**
+ * The groups in display order. By urgency and by name the projects stay under their folder (by
+ * label, "Open elsewhere" last); by last activity the folders give way to how long ago it was,
+ * so the list reads from "today" down.
+ */
+export function groupProjects(list: readonly HubProject[], sort: HubSort = 'urgency', now = 0): HubGroup[] {
+  const toGroup = (label: string, projects: HubProject[]): HubGroup => ({
+    label,
+    projects,
+    needsMe: projects.filter((project) => project.needsMe).length,
+  });
+
+  if (sort === 'latest') {
+    const sorted = [...list].sort(byLatest);
+    return RECENCY_GROUPS.map((label) =>
+      toGroup(label, sorted.filter((project) => recencyGroup(project.lastActivityAt, now) === label)),
+    ).filter((group) => group.projects.length > 0);
+  }
+
   const groups = new Map<string, HubProject[]>();
   for (const project of list) {
     const members = groups.get(project.group);
@@ -288,15 +371,17 @@ export function groupProjects(list: readonly HubProject[]): HubGroup[] {
     else members.push(project);
   }
   return [...groups]
-    .map(([label, projects]) => {
-      const sorted = [...projects].sort(byUrgency);
-      return { label, projects: sorted, needsMe: sorted.filter((project) => project.needsMe).length };
-    })
+    .map(([label, projects]) => toGroup(label, [...projects].sort(sort === 'name' ? byName : byUrgency)))
     .sort(
       (a, b) =>
         Number(a.label === ELSEWHERE) - Number(b.label === ELSEWHERE) ||
         a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
     );
+}
+
+/** `3h ago`, `12d ago`; null when no session was ever seen on the project. */
+export function lastWorkedText(lastActivityAt: number | null, now: number): string | null {
+  return lastActivityAt === null ? null : formatAge(Math.max(0, now - lastActivityAt));
 }
 
 /** `42 projects in 3 folders - scanned 2m ago`. */
@@ -446,6 +531,17 @@ export function storyTone(status: string): ChipTone | undefined {
 
 export function sprintTone(state: 'planned' | 'running' | 'done'): ChipTone {
   return state === 'running' ? 'info' : state === 'done' ? 'ok' : 'muted';
+}
+
+/**
+ * What comes after the sprint that runs: the planned sprints in their order, then the ones that
+ * are done but not filed under done/ yet. The running sprint is not listed, "Now" shows it.
+ */
+export function upcomingSprints<T extends Pick<SprintView, 'state'>>(sprints: readonly T[]): { planned: T[]; finished: T[] } {
+  return {
+    planned: sprints.filter((sprint) => sprint.state === 'planned'),
+    finished: sprints.filter((sprint) => sprint.state === 'done'),
+  };
 }
 
 /** `No sprint running - next S10 planned (5 stories)`; null while a sprint runs or is releasing. */

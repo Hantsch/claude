@@ -12,6 +12,7 @@
 
 import { app, globalShortcut } from 'electron';
 import { join } from 'node:path';
+import { ActivityService } from '../core/activity/service.ts';
 import { REFRESH_CADENCE_MS } from '../core/context/windowSource.ts';
 import { createEngine } from '../core/createEngine.ts';
 import type { SessionId } from '../core/model/types.ts';
@@ -20,7 +21,9 @@ import { ProjectsService } from '../core/projects/service.ts';
 import { createVsCodeFolderReader } from '../core/projects/vscodeFolders.ts';
 import { RepositoryService } from '../core/repository/service.ts';
 import { IPC, type FocusResult, type ProtocolRegistration } from '../shared/ipc.ts';
+import { loadActivityCache, saveActivityCache } from './activityStore.ts';
 import { applyAutostart, AUTOSTART_FLAG, healAutostartPath } from './autostart.ts';
+import { FavouritesStore } from './favouritesStore.ts';
 import { WindowFocuser } from './focus/focuser.ts';
 import { createWindowLister } from './focus/windowList.ts';
 import { createWindowProbe } from './focus/windowProbe.ts';
@@ -68,6 +71,9 @@ const UPDATE_CHECK_TICK_MS = 60 * 60 * 1000;
 
 /** A snoozed card comes back at midnight; the taskbar count has to notice without any other event. */
 const ATTENTION_TICK_MS = 60 * 1000;
+
+/** A finished turn is worth a look at the session logs, but not more often than this. */
+const ACTIVITY_AFTER_TURN_MS = 60 * 1000;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -159,6 +165,18 @@ async function bootstrap(): Promise<void> {
   });
 
   const inbox = new InboxStore(app.getPath('userData'));
+  const favourites = new FavouritesStore(app.getPath('userData'));
+
+  // What the session logs say about the owner's work: the Statistics view and "last worked on"
+  // in the Projects view. Started after the repository's first scan, in the background; its cache
+  // in the data dir means only the first run ever reads every log.
+  const activity = new ActivityService({
+    roots: hostRoots,
+    knownProjects: () => [...repository.getState().projects, ...projects.getProjects()],
+    load: () => loadActivityCache(app.getPath('userData')),
+    save: (cache) => saveActivityCache(app.getPath('userData'), cache),
+  });
+  activity.on('activity', () => broadcast(IPC.activityChanged, activity.getReport()));
 
   const notifier = new Notifier({
     settings: () => settings.get().notifications,
@@ -201,7 +219,13 @@ async function bootstrap(): Promise<void> {
     // separate timer. `getLiveSessions()` is the unfiltered list on purpose — see its doc.
     void windowProbe.refresh(engine.getLiveSessions());
   });
-  engine.on('transitions', (transitions) => notifier.handle(transitions));
+  engine.on('transitions', (transitions) => {
+    notifier.handle(transitions);
+    // A turn or a session that just ended changed what was worked on last.
+    if (transitions.some((transition) => !transition.seeded && (transition.to === 'done' || transition.to === 'ended'))) {
+      void activity.refresh({ maxAgeMs: ACTIVITY_AFTER_TURN_MS });
+    }
+  });
   projects.on('projects', (list) => {
     broadcast(IPC.projectsChanged, list);
     updateAttention();
@@ -209,6 +233,8 @@ async function bootstrap(): Promise<void> {
   repository.on('repository', (state) => {
     broadcast(IPC.repositoryChanged, state);
     updateAttention();
+    // Which project a session folder belongs to follows the projects found.
+    activity.projectsChanged();
   });
   projects.on('scrumNotifications', (notifications) => notifier.handleScrum(notifications));
   engine.on('error', (error) => {
@@ -254,6 +280,8 @@ async function bootstrap(): Promise<void> {
     focusProject,
     inbox,
     onInboxChanged: updateAttention,
+    activity,
+    favourites,
   });
 
   // Opt-in exact-context-window refresh (story 005, D6). `refresh()` is a no-op while the
@@ -308,7 +336,7 @@ async function bootstrap(): Promise<void> {
   // The window is the app: closing it ends the process.
   mainWindow.on('closed', () => quit());
   updateAttention();
-  void repository.start();
+  void repository.start().then(() => activity.start());
 
   // A toast button (D6) reaches us as a *new* process launched by the shell for the
   // `scrum-control://` URI; the lock above bounces it here with its argv. Anything else is a
@@ -389,7 +417,7 @@ async function bootstrap(): Promise<void> {
   let tornDown: Promise<void> | null = null;
   function teardown(): Promise<void> {
     if (!tornDown) {
-      tornDown = Promise.all([engine.stop(), projects.dispose(), repository.dispose()])
+      tornDown = Promise.all([engine.stop(), projects.dispose(), repository.dispose(), activity.dispose()])
         .then(() => undefined)
         .finally(() => {
           shortcutManager.dispose();
