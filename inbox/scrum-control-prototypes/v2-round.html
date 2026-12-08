@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrum Control inbox · 2 Round of questions</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="base.css">
+<script src="base.js"></script>
+</head>
+<body>
+<nav class="proto-nav"></nav>
+<main class="proto-stage">
+  <div class="win" id="win">
+    <div class="win-title">
+      <span class="win-icon"></span>Scrum Control
+      <span class="win-caption"><span>&#x2500;</span><span>&#x25A1;</span><span>&#x2715;</span></span>
+    </div>
+    <div class="app">
+      <div class="tabs" id="tabs"></div>
+      <div class="body" id="body"></div>
+    </div>
+  </div>
+
+  <aside class="proto-note">
+    <div>
+      <h2>What to judge</h2>
+      <ul>
+        <li>Does one card at a time feel like a round of questions: context, "this is what you decide or do", answer, next?</li>
+        <li>Are the answer controls large enough to hit without aiming, and is one key enough?</li>
+        <li>Do the cards that hold work come first, and does the progress say where you are?</li>
+        <li>Is the way back clear: undo the last answer, leave the round, see what was answered?</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Try</h2>
+      <ul>
+        <li>Enter starts the round. 1, 2 or 3 picks, Enter takes the recommendation or says Done.</li>
+        <li>L for Later, D for Discuss, ← and → to move without answering.</li>
+        <li>Z takes the last answer back and returns to its card.</li>
+        <li>Go through all seven to reach the summary.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script>
+(() => {
+  'use strict'
+
+  // mode: 'lobby' (the Inbox tab at rest), 'round' (one card), 'summary' (after the last card).
+  const state = { tab: 'inbox', mode: 'lobby', queue: [], pos: 0, shown: null, discussed: new Set() }
+  const tabsElement = document.getElementById('tabs')
+  const bodyElement = document.getElementById('body')
+
+  const current = () => (state.mode === 'round' ? SC.byKey(state.queue[state.pos]) : null)
+  // What became of a card in this round. Answered and later are read from the card; "discussing"
+  // holds for this round only, because a card in discussion is still open and belongs in the next.
+  const outcome = card =>
+    card.status === 'answered' ? 'answered' : card.later ? 'later' : state.discussed.has(card.key) ? 'discussing' : 'open'
+  const waiting = () =>
+    state.queue.map(SC.byKey).filter(card => outcome(card) === 'open' || outcome(card) === 'discussing')
+
+  function start(cards, at = 0) {
+    if (cards.length === 0) return
+    state.queue = cards.map(card => card.key)
+    state.discussed = new Set()
+    state.pos = at
+    state.mode = 'round'
+    render()
+  }
+
+  function leave() {
+    state.mode = 'lobby'
+    state.shown = null
+    render()
+  }
+
+  function move(step) {
+    const next = state.pos + step
+    if (next < 0) return
+    if (next >= state.queue.length) state.mode = 'summary'
+    else state.pos = next
+    render()
+  }
+
+  // After an answer: the next card of the round that still waits, else the summary.
+  function advance() {
+    const next = state.queue.findIndex((key, index) => index > state.pos && outcome(SC.byKey(key)) === 'open')
+    if (next < 0) state.mode = 'summary'
+    else state.pos = next
+  }
+
+  function whereHtml(card) {
+    const holds = card.holds ? `<span class="holds-mark">⚠ ${SC.esc(card.holds)}</span>` : ''
+    return `${SC.esc(card.project)}${holds ? ` · ${holds}` : card.story ? ` · story ${SC.esc(card.story)}` : ''}`
+  }
+
+  function queueRow(card, lead, attribute) {
+    const result = outcome(card)
+    const tail = result === 'answered'
+      ? `<span class="ok">✓</span> ${SC.esc(card.answer.summary)}<button type="button" data-card="${SC.esc(card.key)}" data-act="undo">Undo</button>`
+      : result === 'later'
+        ? `later<button type="button" data-card="${SC.esc(card.key)}" data-act="wake">Wake</button>`
+        : `${card.discussing ? 'in discussion · ' : ''}${whereHtml(card)}`
+    return `<div class="rd-qrow${card.holds && result !== 'answered' ? ' holds' : ''}" ${attribute}>
+      <span class="pos">${lead}</span>${SC.kindChip(card)}
+      <span class="title">${SC.inline(card.title)}</span>
+      <span class="where">${tail}</span>
+      <span class="age">${SC.age(card)}</span>
+    </div>`
+  }
+
+  function lobbyHtml() {
+    const open = SC.open()
+    const later = SC.later()
+    const answered = SC.answered()
+    const holding = open.filter(card => card.holds).length
+    const projects = new Set(open.map(card => card.project)).size
+    const hero = open.length === 0
+      ? '<div class="rd-hero"><div><div class="big">Nothing waits on you</div><div class="sub">New cards show up here and in the tab bar.</div></div></div>'
+      : `<div class="rd-hero">
+          <div>
+            <div class="big">${open.length} card${open.length === 1 ? '' : 's'} wait${open.length === 1 ? 's' : ''} on you</div>
+            <div class="sub">${holding ? `<span class="holds-mark">⚠ ${holding} hold${holding === 1 ? 's' : ''} work</span> and come${holding === 1 ? 's' : ''} first · ` : ''}${projects} project${projects === 1 ? '' : 's'} · oldest ${SC.age([...open].sort((a, b) => a.created.localeCompare(b.created))[0])}</div>
+          </div>
+          <span class="spacer"></span>
+          <button type="button" class="btn-primary rd-start" data-start="0">Start round (${open.length}) <span class="kbd">⏎</span></button>
+        </div>`
+    const group = (label, rows) => (rows ? `<div class="ib-group">${label}</div><div class="rd-queue">${rows}</div>` : '')
+    return `<div class="rd-lobby">
+      ${hero}
+      <div class="rd-queue">${open.map((card, index) => queueRow(card, index + 1, `data-start="${index}"`)).join('')}</div>
+      ${group(`Later · ${later.length}`, later.map(card => queueRow(card, '', `data-open="${SC.esc(card.key)}"`)).join(''))}
+      ${group(`Answered · ${answered.length}`, answered.map(card => queueRow(card, '', `data-open="${SC.esc(card.key)}"`)).join(''))}
+      <div class="rd-foot">${SC.lastHtml() ? `<div class="ib-last" style="border:0;padding:0;background:none">${SC.lastHtml()}</div>` : 'Click a card to start the round there. Answers are written into the card file of the project; nothing else is.'}</div>
+    </div>`
+  }
+
+  function barHtml() {
+    const pips = state.queue.map((key, index) => {
+      const card = SC.byKey(key)
+      const result = outcome(card)
+      const tone = result !== 'open' ? result : card.holds ? 'holds' : ''
+      return `<button type="button" class="rd-pip ${tone}${index === state.pos && state.mode === 'round' ? ' current' : ''}" data-goto="${index}" title="${SC.esc(card.title)}" aria-label="Card ${index + 1}"></button>`
+    }).join('')
+    const count = state.mode === 'summary' ? 'done' : `${state.pos + 1} of ${state.queue.length}`
+    return `<button type="button" data-leave>← Inbox <span class="kbd">Esc</span></button>
+      <span class="rd-pips">${pips}</span><span class="rd-count">${count}</span>
+      <span class="spacer"></span>
+      ${state.mode === 'round' ? `<button type="button" data-move="-1"${state.pos === 0 ? ' disabled' : ''} title="Back without answering">←</button>
+      <button type="button" data-move="1" title="Next without answering">→</button>` : ''}`
+  }
+
+  function roundHtml() {
+    const card = current()
+    const count = card.kind === 'decide' ? card.options.length : card.steps.length
+    const open = card.status === 'open'
+    const keys = [
+      open ? `<span><span class="kbd">${count > 1 ? `1–${count}` : '1'}</span> ${card.kind === 'decide' ? 'pick' : 'tick'}</span>` : '',
+      open ? `<span><span class="kbd">⏎</span> ${card.kind === 'decide' ? 'recommendation' : 'done'}</span>` : '',
+      open ? '<span><span class="kbd">N</span> note</span>' : '',
+      '<span><span class="kbd">←</span><span class="kbd">→</span> move</span>',
+      '<span><span class="kbd">Z</span> undo</span>',
+    ].join('')
+    // The slide-in belongs to a change of card, not to a redraw of the same one.
+    const enter = state.shown !== card.key
+    state.shown = card.key
+    return `<div class="rd-view">
+      <div class="rd-stage"><div class="rd-card${enter ? ' enter' : ''}">${SC.cardHtml(card, 'round')}</div></div>
+      <div class="ib-last"><div class="rd-lastpart">${SC.lastHtml()}</div><div class="rd-keys">${keys}</div></div>
+    </div>`
+  }
+
+  function summaryHtml() {
+    const cards = state.queue.map(SC.byKey)
+    const count = name => cards.filter(card => outcome(card) === name).length
+    const left = count('open') + count('discussing')
+    const parts = [
+      `${count('answered')} answered`,
+      count('later') ? `${count('later')} later` : '',
+      left ? `${left} still open` : '',
+    ].filter(Boolean).join(' · ')
+    return `<div class="rd-view">
+      <div class="rd-stage"><div class="rd-summary">
+        <h2>Round done</h2>
+        <p class="sub">${parts}. Each answer is in its card file; the next workflow command reads it and closes the card.</p>
+        <div class="rd-queue">${cards.map((card, index) => queueRow(card, index + 1, `data-goto="${index}"`)).join('')}</div>
+        <div class="ans">
+          <button type="button" class="btn-primary" data-leave>Back to the inbox <span class="kbd">⏎</span></button>
+          ${waiting().length ? `<button type="button" data-again>Go through the open ones (${waiting().length})</button>` : ''}
+        </div>
+      </div></div>
+      <div class="ib-last"><div class="rd-lastpart">${SC.lastHtml()}</div><div class="rd-keys"><span><span class="kbd">Z</span> undo</span></div></div>
+    </div>`
+  }
+
+  function render() {
+    const field = document.activeElement
+    const refocus = field && field.matches && field.matches('[data-note]')
+    const focused = state.tab === 'inbox' && state.mode !== 'lobby'
+    tabsElement.className = focused ? 'tabs rd-bar' : 'tabs'
+    tabsElement.innerHTML = focused ? barHtml() : SC.tabsHtml(state.tab)
+    bodyElement.innerHTML = state.tab !== 'inbox'
+      ? SC.otherTabHtml(state.tab)
+      : state.mode === 'round' ? roundHtml() : state.mode === 'summary' ? summaryHtml() : lobbyHtml()
+    if (refocus) {
+      const again = bodyElement.querySelector('[data-note]')
+      if (again) {
+        again.focus()
+        again.setSelectionRange(again.value.length, again.value.length)
+      }
+    }
+  }
+
+  document.getElementById('win').addEventListener('click', event => {
+    const target = event.target
+    if (target.closest('[data-act]')) return
+    const tab = target.closest('[data-tab]')
+    if (tab) {
+      state.tab = tab.dataset.tab
+      return render()
+    }
+    // From the tab bar: a round of just the cards that hold work.
+    if (target.closest('[data-holds-jump]')) {
+      state.tab = 'inbox'
+      return start(SC.open().filter(card => card.holds))
+    }
+    if (target.closest('[data-refresh]')) return SC.say('Refresh would re-read the cards of every project.')
+    if (target.closest('[data-leave]')) return leave()
+    if (target.closest('[data-again]')) return start(waiting())
+    const step = target.closest('[data-move]')
+    if (step) return move(Number(step.dataset.move))
+    const from = target.closest('[data-start]')
+    if (from) return start(SC.open(), Number(from.dataset.start))
+    const single = target.closest('[data-open]')
+    if (single) return start([SC.byKey(single.dataset.open)])
+    const goto = target.closest('[data-goto]')
+    if (goto) {
+      state.mode = 'round'
+      state.pos = Number(goto.dataset.goto)
+      render()
+    }
+  })
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (SC.closeOverlay()) return event.preventDefault()
+      if (state.mode !== 'lobby' && !SC.typing(event.target)) leave()
+      return
+    }
+    if (state.tab !== 'inbox' || SC.overlayOpen() || SC.typing(event.target)) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const onButton = event.target instanceof HTMLElement && event.target.closest('button, a') !== null
+    if (state.mode === 'lobby') {
+      if (event.key === 'Enter' && !onButton) {
+        event.preventDefault()
+        start(SC.open())
+      } else if (SC.cardKey(event, null)) event.preventDefault()
+      return
+    }
+    if (state.mode === 'summary') {
+      if (event.key === 'Enter' && !onButton) {
+        event.preventDefault()
+        leave()
+      } else if (SC.cardKey(event, null)) event.preventDefault()
+      return
+    }
+    const step = event.key === 'ArrowRight' || event.key === 'j' ? 1 : event.key === 'ArrowLeft' || event.key === 'k' ? -1 : 0
+    if (step !== 0) {
+      event.preventDefault()
+      return move(step)
+    }
+    if (SC.cardKey(event, current())) event.preventDefault()
+  })
+
+  SC.wire(document.getElementById('win'))
+  SC.on(action => {
+    const at = state.queue.indexOf(action.key)
+    if (action.type === 'discuss') state.discussed.add(action.key)
+    if (state.mode === 'round' && at === state.pos && ['answered', 'later', 'discuss'].includes(action.type)) advance()
+    // Taking an answer back returns to its card.
+    else if (state.mode !== 'lobby' && at >= 0 && (action.type === 'undone' || action.type === 'woken')) {
+      state.mode = 'round'
+      state.pos = at
+    }
+    render()
+  })
+
+  SC.nav('v2-round.html')
+  render()
+})()
+</script>
+</body>
+</html>

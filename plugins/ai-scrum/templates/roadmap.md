@@ -11,8 +11,9 @@ links to it. Maintained by `/sprint`, `/concept` and `/roadmap`; the rules are i
 <— which phase and milestone we are in, and what is being built right now (sprint link)>
 <— what was finished last (last one or two milestones, with dates)>
 <— what comes next, as a concrete step (`/sprint S05`, `/roadmap plan` for M3, `/refine 042`)>
-<— anything waiting on the user (a merge, a decision, a question), or "nothing"; this line
-   is dropped when there is nothing>
+<— what waits on you, as the count of open cards with a link to the cards folder, never as the
+   requests themselves: "Waiting on you: 3 cards → [docs/asks/](asks/)"; this line is dropped
+   when no card is open>
 
 ## Stage
 
@@ -36,7 +37,7 @@ Concept: [concepts/<concept>.md](concepts/<concept>.md).
 | M | Milestone | Status | Sprints | Note |
 | --- | --- | --- | --- | --- |
 | M1 | <name, one line> | done <YYYY-MM-DD> | [S01](sprints/done/S01/review.md) | <one sentence at most, or empty> |
-| M2 | <name> | ▶ in progress | [S02](sprints/S02/sprint.md) | <e.g. "042 blocked on a user decision"> |
+| M2 | <name> | ▶ in progress | [S02](sprints/S02/sprint.md) | <e.g. "042 blocked → card A007"> |
 | M3 | <name> | planned | | |
 
 ## Open / unprioritised

@@ -687,8 +687,9 @@ export function SettingsView(): React.JSX.Element {
             </dd>
           </dl>
           <div className="estimate">
-            Scrum Control is read-only: it never writes to Claude Code&rsquo;s data, never sends
-            input to a session. It has no listening socket, sends no telemetry, and by default
+            Scrum Control never writes to Claude Code&rsquo;s data and never sends input to a
+            session. Into a project it writes one thing: the answer of a card you answer in the
+            Inbox. It has no listening socket, sends no telemetry, and by default
             sends nothing over the network &mdash; the exact-context-window lookup above and the
             update check are the two exceptions, each making its own request only while it is
             turned on.

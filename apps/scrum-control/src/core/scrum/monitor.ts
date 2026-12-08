@@ -4,8 +4,8 @@
  *
  * Refresh policy:
  *  - once when a project is added;
- *  - a trailing 500 ms debounce after a change under the project's `.claude/` or its sprints
- *    path, for local (drive-letter) paths. `\\wsl.localhost\…` paths get no watcher: file events
+ *  - a trailing 500 ms debounce after a change under the project's `.claude/`, its sprints
+ *    path or its cards folder, for local (drive-letter) paths. `\\wsl.localhost\…` paths get no watcher: file events
  *    over the 9P share are unreliable, so they are polled;
  *  - a poll every 15 s while the project's sprint or release check runs or one of its sessions
  *    works, else every 60 s.
@@ -28,6 +28,15 @@ export const DEBOUNCE_MS = 500;
 export const FAST_POLL_MS = 15_000;
 export const SLOW_POLL_MS = 60_000;
 const DEFAULT_SPRINTS_PATH = 'docs/sprints';
+const DEFAULT_ASKS_PATH = 'docs/asks';
+
+/** The folders of a project the profile can move, relative to the project. */
+interface ProfilePaths {
+  sprints: string;
+  asks: string;
+}
+
+const DEFAULT_PATHS: ProfilePaths = { sprints: DEFAULT_SPRINTS_PATH, asks: DEFAULT_ASKS_PATH };
 
 export interface ScrumWatcher {
   close(): void | Promise<void>;
@@ -156,7 +165,7 @@ export class ScrumMonitor extends EventEmitter {
         disposed: false,
       };
       this.projects.set(key, state);
-      this.startWatcher(state, this.watchTargetsFor(state, DEFAULT_SPRINTS_PATH));
+      this.startWatcher(state, this.watchTargetsFor(state, DEFAULT_PATHS));
       this.schedulePoll(state);
       void this.refreshState(state);
     }
@@ -229,7 +238,7 @@ export class ScrumMonitor extends EventEmitter {
       if (state.disposed) return;
       state.snapshot = snapshot;
       summary = this.summaryOf(state, snapshot, at);
-      this.startWatcher(state, this.watchTargetsFor(state, await this.sprintsPath(state)));
+      this.startWatcher(state, this.watchTargetsFor(state, await this.profilePaths(state)));
     } catch (error) {
       if (state.disposed) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -268,21 +277,22 @@ export class ScrumMonitor extends EventEmitter {
     );
   }
 
-  /** What to watch: the profile's directory and the sprints path, local projects only. */
-  private watchTargetsFor(state: ProjectState, sprintsPath: string): string[] {
+  /** What to watch: the profile's directory, the sprints path and the cards folder, local projects only. */
+  private watchTargetsFor(state: ProjectState, paths: ProfilePaths): string[] {
     if (!isWatchablePath(state.path)) return [];
     const root = state.path.replace(/[\\/]+$/, '');
-    return [`${root}/.claude`, `${root}/${sprintsPath}`];
+    return [`${root}/.claude`, `${root}/${paths.sprints}`, `${root}/${paths.asks}`];
   }
 
-  /** The sprints path as the profile names it, relative to the project. */
-  private async sprintsPath(state: ProjectState): Promise<string> {
+  /** The sprints path and the cards folder as the profile names them, relative to the project. */
+  private async profilePaths(state: ProjectState): Promise<ProfilePaths> {
     try {
-      const profile = await this.reader.read(`${state.path.replace(/[\\/]+$/, '')}/.claude/ai-scrum.md`);
-      const value = /^sprints-path:[ \t]*(\S+)/m.exec(profile ?? '')?.[1];
-      return value === undefined ? DEFAULT_SPRINTS_PATH : value.replace(/\/+$/, '');
+      const profile = (await this.reader.read(`${state.path.replace(/[\\/]+$/, '')}/.claude/ai-scrum.md`)) ?? '';
+      const value = (key: string, fallback: string): string =>
+        (new RegExp(`^${key}:[ \\t]*(\\S+)`, 'm').exec(profile)?.[1] ?? fallback).replace(/\/+$/, '');
+      return { sprints: value('sprints-path', DEFAULT_SPRINTS_PATH), asks: value('asks-path', DEFAULT_ASKS_PATH) };
     } catch {
-      return DEFAULT_SPRINTS_PATH;
+      return DEFAULT_PATHS;
     }
   }
 

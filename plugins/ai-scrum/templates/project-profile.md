@@ -117,6 +117,7 @@ sprints-path: docs/sprints
 roadmap-path: docs/ROADMAP.md
 concepts-path: docs/concepts
 systems-path: docs/systems
+asks-path: docs/asks <!-- the cards: one small file per thing that waits on you (a decision, a check, a merge); a profile without this key uses docs/asks -->
 story-id-format: NNN <!-- three digits + slug, e.g. 042-npc-haggling.md -->
 sprint-id-format: SNN <!-- e.g. S07 -->
 

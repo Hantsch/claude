@@ -64,6 +64,7 @@ the same command works in a terminal — see
 | The process (commands, agents) | `.claude/commands/`, `.claude/agents/` **in your repo** | the plugin, refreshed by `/ai-scrum:setup` |
 | Project **facts** (build/test commands, paths, branch base, acceptance policy) | `.claude/ai-scrum.md` | `/ai-scrum:setup`, editable by hand |
 | Project **rules** (architecture, guardrails, conventions) | `CLAUDE.md` + skills | the project; the commands read them, never write them |
+| What waits on **you** (a decision, a manual check, a merge) | `docs/asks/`, one card each | the commands write them, you answer them |
 
 Nothing project-specific is baked into a command — that is what makes the same eight files work
 in every repository, and what lets an update replace them wholesale.
@@ -118,6 +119,13 @@ concept ──► roadmap plan ──► story (draft) ──► refine ──�
 - **Open questions belong to the user.** Anything a story deliberately left open is never
   decided by an agent. In a sprint the orchestrator bundles those questions, records the
   answers as binding `(User)` decisions, and only then lets the agents run.
+- **What waits on you is a card.** A question that keeps a story `draft`, a manual check, a
+  blocked story, the merge at the end of a sprint, a release verdict that is not `yes`: each is
+  one small file in `docs/asks/` — kind (`decide`, `do`, `look`), context, task, evidence,
+  answer — instead of a sentence somewhere in a story, a review or the roadmap. A card holds
+  work only when it says so. You answer in the file; the next `/refine`, `/build`, `/sprint` or
+  `/roadmap check` acts on the answer and moves the card to `done/`. The roadmap shows the
+  count, a sprint's final report the list. The format is in `docs/asks/README.md`.
 - **Resumable.** All state is in files, so `/sprint SNN` continues at the first open spot after
   a context reset.
 
@@ -251,6 +259,8 @@ docs/
   sprints/
     _TEMPLATE/sprint.md        sprint template
     README.md  done/           workflow doc + archive
+  asks/
+    README.md  done/           cards: what waits on you, one file each + the closed ones
   concepts/  systems/          designed vs. implemented
 ```
 
@@ -419,8 +429,8 @@ Three switches in the profile:
 
 **Manual residue** is the bounded exception: a criterion that cannot be automated for a real
 reason (an OS-level dialog, specific hardware, a paid external service), declared in the story
-with that reason. It is listed in the sprint review and holds nothing open. "Hard to test" is
-not a reason — it is work.
+with that reason. It is listed in the sprint review, waits for you as a card and holds nothing
+open. "Hard to test" is not a reason — it is work.
 
 Because the implementing agent also writes the test, the clean-agent review has an explicit job:
 open each acceptance test and judge whether a broken implementation would make it fail. A green

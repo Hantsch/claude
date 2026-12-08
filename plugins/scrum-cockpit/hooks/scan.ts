@@ -1,5 +1,8 @@
 import type {
   Branching,
+  Card,
+  CardAnswer,
+  CardOption,
   Launch,
   Milestone,
   ReleaseProfile,
@@ -31,6 +34,10 @@ const COMMANDS = ['refine', 'build', 'sprint', 'roadmap', 'concept', 'release-ch
 const ARCHITECT_SKILL = '.claude/skills/solution-architect/SKILL.md'
 // The review files `/solution-architect` writes, `2026-10-12-solution-review.md`.
 const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})-solution-review\.md$/
+// The cards ai-scrum writes into `asks-path`, `A007-export-format.md`; its README is none.
+const CARD_FILE = /^A\d+.*\.md$/
+const LIST_ITEM = /^(?:\d+[.)]|[-*])\s+/
+const EXPECT = /^Expect:\s*/i
 
 const lines = (text: string) => text.split(/\r?\n/)
 
@@ -381,6 +388,154 @@ export function paragraphs(body: string[]): string[] {
   return out
 }
 
+// A section's text as blocks, its inline markdown kept: hard-wrapped lines joined, a list item,
+// an `Expect:` line or an empty line starting a new one, comment lines dropped.
+function blocks(body: string[]): string[] {
+  const out: string[] = []
+  let isOpen = false
+  for (const raw of body) {
+    const l = raw.trim()
+    if (l === '' || l.startsWith('<!--')) {
+      isOpen = false
+      continue
+    }
+    if (isOpen && !LIST_ITEM.test(l) && !EXPECT.test(l)) out[out.length - 1] += ` ${l}`
+    else out.push(l)
+    isOpen = true
+  }
+  return out
+}
+
+// One option of a `decide` card: `**Label**: explanation`. A card from before that shape has
+// no bold label; it is cut at the first colon, and its `(recommended)` is dropped.
+function parseOption(item: string, index: number): CardOption {
+  const bold = /^\*\*(.+?)\*\*(.*)$/.exec(item)
+  const cut = item.indexOf(': ')
+  const label = bold?.[1] ?? (cut < 0 ? item : item.slice(0, cut))
+  const rest = bold === null ? (cut < 0 ? '' : item.slice(cut + 2)) : (bold[2] ?? '')
+  const tag = /\s*\(recommended\)\s*/i
+  return {
+    number: index + 1,
+    label: label.replace(/:\s*$/, '').replace(tag, ' ').trim(),
+    text: rest.replace(/^\s*\(recommended\)/i, '').replace(/^\s*[:\u2014\u2013]\s*/, '').trim(),
+  }
+}
+
+// What stands under `## Answer`: `2. JSON only` names an option, `Done` a finished `do` or
+// `look`, every further line is the note; anything else is free text, all of it the note.
+export function parseAnswer(body: string[], optionCount: number): CardAnswer | null {
+  const start = body.findIndex(l => l.trim() !== '' && !l.trim().startsWith('<!--'))
+  if (start < 0) return null
+  const first = (body[start] ?? '').trim()
+  const rest = body.slice(start + 1)
+  // `2. JSON only` or a bare `2`; `2 things are missing` is free text.
+  const picked = Number(/^(\d+)(?:[.)](?:\s|$)|$)/.exec(first)?.[1] ?? 0)
+  if (picked >= 1 && picked <= optionCount) return { option: picked, isDone: false, note: blocks(rest) }
+  // `Done`, `Done.` or `Done, but …`; `Done is not possible` is free text.
+  const done = /^done(?:\s*[.!:,;\u2014\u2013-]\s*(.*))?$/i.exec(first)
+  if (done !== null) return { option: null, isDone: true, note: blocks([done[1] ?? '', ...rest]) }
+  return { option: null, isDone: false, note: blocks(body.slice(start)) }
+}
+
+// What the user answers with: an option of a `decide` card, `Done` for a `do` or `look` card,
+// each with an optional note, or free text.
+export type CardReply = { option: number; note?: string } | { isDone: true; note?: string } | { text: string }
+
+// The lines of `## Answer` for a reply, in the shape `parseAnswer` reads: the choice first,
+// the note below it. Empty when the reply names no option of the card or holds no text. A
+// note line may not start a heading: the section would end there.
+export function cardAnswerLines(card: Pick<Card, 'options'>, reply: CardReply): string[] {
+  const text = (value: string | undefined) =>
+    lines(value ?? '')
+      .map(l => l.trim().replace(/^#+\s*/, ''))
+      .filter(l => l !== '')
+  if ('text' in reply) return text(reply.text)
+  if ('option' in reply) {
+    const option = card.options.find(o => o.number === reply.option)
+    return option === undefined ? [] : [`${option.number}. ${option.label}`, ...text(reply.note)]
+  }
+  return ['Done', ...text(reply.note)]
+}
+
+// The card's text with `status` set and the body of `## Answer` replaced, every other byte
+// kept. Null when the text has no frontmatter: it is no card.
+function withCardState(text: string, status: string, answer: string[]): string | null {
+  const front = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^---[ \t]*\r?$/m.exec(text)
+  if (front === null || front.index !== 0) return null
+  const nl = text.includes('\r\n') ? '\r\n' : '\n'
+  const line = /^(status:[ \t]*)[^\s#]*(.*?)(\r?)$/m
+  const head = line.test(front[0])
+    ? front[0].replace(line, (_all, key: string, rest: string, cr: string) => `${key}${status}${rest}${cr}`)
+    : front[0].replace(/---[ \t]*\r?$/, `status: ${status}${nl}---`)
+  const rest = text.slice(front[0].length)
+  const body = answer.length === 0 ? '' : `${nl}${answer.join(nl)}${nl}`
+  const heading = /^##[ \t]+Answer\b[^\n]*(?:\n|$)/m.exec(rest)
+  if (heading === null) {
+    return `${head}${rest}${rest === '' || rest.endsWith('\n') ? '' : nl}${nl}## Answer${nl}${body}`
+  }
+  const start = heading.index + heading[0].length
+  const next = /^##[ \t]/m.exec(rest.slice(start))
+  const tail = next === null ? '' : `${nl}${rest.slice(start + next.index)}`
+  const title = heading[0].endsWith('\n') ? heading[0] : `${heading[0]}${nl}`
+  return `${head}${rest.slice(0, heading.index)}${title}${body}${tail}`
+}
+
+// The card answered: `status: answered` and the lines under `## Answer`.
+export const withCardAnswer = (text: string, answer: string[]) =>
+  answer.length === 0 ? null : withCardState(text, 'answered', answer)
+
+// The answer taken back: `status: open` and `## Answer` empty again.
+export const withoutCardAnswer = (text: string) => withCardState(text, 'open', [])
+
+// One card, `<asks>/A007-export-format.md`: frontmatter, `# <title>` and the fixed sections
+// Context, Task, Evidence and Answer (ai-scrum's `asks/README.md`). Null for a closed card;
+// `path` is the file from the project root.
+export function parseCard(path: string, text: string): Card | null {
+  const fm = frontmatter(text)
+  if (fm['status'] === 'closed') return null
+  const fileName = path.slice(path.lastIndexOf('/') + 1)
+  const value = (key: string, none: string) => {
+    const v = fm[key] ?? ''
+    return v === '' || v === none ? null : v
+  }
+  const body = (heading: RegExp) => section(text, heading)?.body ?? []
+  const kind = fm['kind'] === 'decide' || fm['kind'] === 'look' ? fm['kind'] : 'do'
+  const task = blocks(body(/^Task\b/i))
+  const options =
+    kind !== 'decide' ? [] : task.filter(b => LIST_ITEM.test(b)).map((b, i) => parseOption(b.replace(LIST_ITEM, ''), i))
+  // An `Expect:` line is no step, also where an older card numbered it as one.
+  const steps: string[] = []
+  const expect: string[] = []
+  for (const block of kind === 'decide' ? [] : task) {
+    const item = block.replace(LIST_ITEM, '')
+    if (EXPECT.test(item)) expect.push(item.replace(EXPECT, ''))
+    else steps.push(item)
+  }
+  const assumed = parseInt(fm['assumed'] ?? '', 10)
+  return {
+    id: fm['id'] || (/^A\d+/.exec(fileName)?.[0] ?? fileName),
+    path,
+    kind,
+    status: fm['status'] === 'answered' ? 'answered' : 'open',
+    title: (lines(text).find(l => /^#\s/.test(l)) ?? '').replace(/^#\s+/, '').trim(),
+    story: value('story', 'none'),
+    storyTitle: null,
+    sprint: value('sprint', 'none'),
+    holds: value('holds', 'nothing'),
+    assumed: Number.isNaN(assumed) || assumed < 1 ? null : assumed,
+    created: value('created', 'none'),
+    context: blocks(body(/^Context\b/i)),
+    options,
+    steps,
+    expect: expect.length === 0 ? null : expect.join(' '),
+    evidence: body(/^Evidence\b/i)
+      .map(l => l.trim().replace(/^[-*]\s+/, ''))
+      .filter(l => l !== '' && !l.startsWith('<!--') && !/^none\.?$/i.test(l))
+      .map(l => /^!?\[[^\]]*\]\(([^)]+)\)$/.exec(l)?.[1] ?? l.replace(/`/g, '')),
+    answer: parseAnswer(body(/^Answer\b/i), options.length),
+  }
+}
+
 export function parseStory(fileName: string, text: string): Story {
   const fm = frontmatter(text)
   let done = 0
@@ -583,8 +738,14 @@ async function profilePaths(r: Reader, root: string) {
     sprints: value('sprints-path', 'docs/sprints'),
     roadmap: value('roadmap-path', 'docs/ROADMAP.md'),
     architecture: value('architecture-path', 'docs/architecture'),
+    // A profile from before the cards has no `asks-path`; ai-scrum then uses `docs/asks` too.
+    asks: value('asks-path', 'docs/asks'),
   }
 }
+
+// `042` and `42` name the same story: a card's `story:` is typed by an agent.
+const sameStory = (a: string, b: string) =>
+  a === b || (/^\d+$/.test(a) && /^\d+$/.test(b) && Number(a) === Number(b))
 
 export async function scan(r: Reader, root: string, now: number): Promise<Snapshot> {
   const paths = await profilePaths(r, root)
@@ -614,9 +775,38 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     if (text !== null) stories.push(parseStory(file.name, text))
   }
   stories.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
-  const doneStories = (await r.list(`${paths.requirements}/done`)).filter(
+  const doneStoryFiles = (await r.list(`${paths.requirements}/done`)).filter(
     f => !f.isDir && /^\d+.*\.md$/.test(f.name),
-  ).length
+  )
+  const doneStories = doneStoryFiles.length
+
+  // The cards: what waits on the user, one file each. A closed card is in `done/`; one a command
+  // closed and did not move counts with them.
+  const cards: Card[] = []
+  const cardFiles = (await r.list(paths.asks)).filter(f => !f.isDir && CARD_FILE.test(f.name))
+  for (const file of cardFiles) {
+    const text = await r.read(`${paths.asks}/${file.name}`)
+    const card = text === null ? null : parseCard(`${paths.asks.slice(root.length + 1)}/${file.name}`, text)
+    if (card !== null) cards.push(card)
+  }
+  cards.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+  const closedCards =
+    (await r.list(`${paths.asks}/done`)).filter(f => !f.isDir && CARD_FILE.test(f.name)).length +
+    (cardFiles.length - cards.length)
+  // A card names its story by id only; the title is the story file's, in `done/` for a
+  // manual check that outlived its story.
+  const storyTitles = new Map<string, string | null>()
+  for (const card of cards) {
+    const id = card.story
+    if (id === null) continue
+    if (!storyTitles.has(id)) {
+      const open = stories.find(s => sameStory(s.id, id))
+      const done = doneStoryFiles.find(f => sameStory(/^\d+/.exec(f.name)?.[0] ?? '', id))
+      const text = open !== undefined || done === undefined ? null : await r.read(`${paths.requirements}/done/${done.name}`)
+      storyTitles.set(id, open?.title ?? (done === undefined || text === null ? null : parseStory(done.name, text).title))
+    }
+    card.storyTitle = storyTitles.get(id) ?? null
+  }
 
   const profile = await r.read(`${root}/.claude/ai-scrum.md`)
   const branching = profile === null ? null : parseBranching(profile, await localBranches(r, root))
@@ -692,6 +882,8 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     stories,
     doneStories,
     openTopics: roadmap?.openTopics ?? [],
+    cards,
+    closedCards,
     techDebt: {
       count: (roadmap?.debtItems ?? 0) + debtStories.length,
       limit: stageProfile.debtLimit,
@@ -800,6 +992,9 @@ export function refineProgress(snap: Snapshot, sprint: Sprint) {
   const refined = ids.filter(id => (status.get(id) ?? 'done') !== 'draft')
   return { ids, refined, open: ids.filter(id => !refined.includes(id)) }
 }
+
+// The cards that still wait on the user: an answered one waits on the next command.
+export const openCards = (snap: Snapshot) => snap.cards.filter(c => c.status === 'open')
 
 // The story ids an agent could be working on: the open sprints' and the open stories.
 export const knownStoryIds = (snap: Snapshot | null) =>

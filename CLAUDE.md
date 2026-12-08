@@ -56,8 +56,9 @@ Four plugins, in three shapes:
   interface: a band above the prompt and a pane beside the chat showing a project's ai-scrum state
   and the running subagents. Direct-ship for the same reason as `common`. It only *reads* what
   ai-scrum writes (profile, roadmap, sprint and story files, the `progress.md` trail lines, the lock
-  files, and `.git/ai-scrum/trail.md` + `release-checks.jsonl` from `/sprint` phase 4 and
-  `/release-check`), so a change to those formats in ai-scrum is a change to `hooks/scan.ts` too. Mods run in
+  files, the cards in `asks-path`, and `.git/ai-scrum/trail.md` + `release-checks.jsonl` from
+  `/sprint` phase 4 and `/release-check`), so a change to those formats in ai-scrum is a change to
+  `hooks/scan.ts` too. Mods run in
   the terminal, the desktop app's local sessions and the VS Code extension.
 
 **The app is a different kind of thing.** [apps/scrum-control/](apps/scrum-control/) is not a
@@ -65,7 +66,9 @@ plugin and is not listed in `marketplace.json`; it is built, tested and released
 its `CLAUDE.md` before touching it. What couples it to the rest of this repository:
 
 - **It imports `plugins/scrum-cockpit/hooks/scan.ts`** (and the state contract in
-  `plugins/scrum-cockpit/types/index.d.ts`) to read a project's ai-scrum state. So a change to
+  `plugins/scrum-cockpit/types/index.d.ts`) to read a project's ai-scrum state, and for the one
+  thing it writes into a project: the answer of a card, whose text transform (`withCardAnswer`)
+  lives in `scan.ts` so that the card format is known in one place. So a change to
   the ai-scrum file formats is a change to `scan.ts`, and `scan.ts` now serves **two consumers**:
   the scrum-cockpit mod and the app. Check both when you edit it, and give both a changelog note
   (`plugins/scrum-cockpit/CHANGELOG.md` and `apps/scrum-control/CHANGELOG.md`) when it changes what

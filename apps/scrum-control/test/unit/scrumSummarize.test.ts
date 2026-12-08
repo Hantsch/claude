@@ -79,6 +79,70 @@ describe('summarize', () => {
     });
   });
 
+  it('carries the cards: what waits on the user, with the count of closed ones', async () => {
+    const card = (id: string, status: string, answer = ''): string =>
+      [
+        '---',
+        `id: ${id}`,
+        'kind: decide',
+        `status: ${status}`,
+        'story: 031',
+        'sprint: none',
+        'holds: story 031 stays draft',
+        'assumed: none',
+        'created: 2026-12-07',
+        '---',
+        '',
+        '# Which crane goes first?',
+        '',
+        '## Context',
+        '',
+        'Story 031 does not say.',
+        '',
+        '## Task',
+        '',
+        '1. **The north crane**: it is ready.',
+        '2. **The south crane**',
+        '',
+        '## Evidence',
+        '',
+        'none',
+        '',
+        '## Answer',
+        '',
+        answer,
+      ].join('\n');
+    const { summary, snapshot } = await read('idle', {
+      files: {
+        'docs/asks/A002-crane.md': card('A002', 'open'),
+        'docs/asks/A001-old.md': card('A001', 'answered', '2. The south crane\n'),
+        'docs/asks/README.md': '# Cards\n',
+        'docs/asks/done/A000-first.md': card('A000', 'closed', 'Done\n'),
+      },
+    });
+
+    expect(summary.cards.map((c) => `${c.id} ${c.status}`)).toEqual(['A001 answered', 'A002 open']);
+    expect(summary.closedCards).toBe(1);
+    expect(summary.cards[1]).toMatchObject({
+      path: 'docs/asks/A002-crane.md',
+      kind: 'decide',
+      title: 'Which crane goes first?',
+      story: '031',
+      holds: 'story 031 stays draft',
+      options: [
+        { number: 1, label: 'The north crane', text: 'it is ready.' },
+        { number: 2, label: 'The south crane', text: '' },
+      ],
+      answer: null,
+    });
+    expect(summary.cards[0]?.answer).toEqual({ option: 2, isDone: false, note: [] });
+    // The summary crosses IPC: it is a copy, not the snapshot's own arrays.
+    expect(summary.cards[1]).toEqual(snapshot.cards[1]);
+    expect(summary.cards[1]?.options).not.toBe(snapshot.cards[1]?.options);
+    // A project without the folder has none.
+    expect((await read('building')).summary).toMatchObject({ cards: [], closedCards: 0 });
+  });
+
   it('says "no sprint" when nothing is planned either', async () => {
     const { summary } = await read('idle', { files: { 'docs/sprints/S10/sprint.md': null } });
     expect(summary.bandLine).toBe('no sprint');

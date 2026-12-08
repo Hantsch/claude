@@ -1,7 +1,8 @@
 # Scrum Control
 
 A Windows tray app that answers one question across every project you have open: **is a sprint
-running, where does it stand, and does any project or session need me?**
+running, where does it stand, and does any project or session need me?** Its **Inbox** is where
+you answer what a project asks of you.
 
 It shows the [ai-scrum](../../plugins/ai-scrum/) state of each project — sprint, phase, stories,
 release verdict — next to the Claude Code sessions working in it. It is a fork of
@@ -28,6 +29,7 @@ window.
 | --- | --- |
 | know whether any sprint is running | the tray tile: hollow ring = none, disc = sprint running, amber = something needs you |
 | see which project needs you | the popover: amber `⚠ stalled`, `⚠ blocked`, `✗ releasable: NO` |
+| see and answer what waits on you: a decision, a manual check, a merge | main window → **Inbox** (the cards ai-scrum writes, across all open projects) |
 | see a sprint in detail | main window → **Projects** (phase stepper, stories, focus story, time left) |
 | find a session and jump to it | the project row, expanded, or main window → **Sessions** |
 | look back | main window → **History** |
@@ -75,10 +77,32 @@ parts, when it can) and verifies its SHA-512. Then:
 
 A failed check or download changes nothing; Settings → Diagnostics shows why.
 
+## Inbox
+
+ai-scrum (4.15 and later) writes everything that waits on you as a card: one small file in the
+project's `docs/asks/`. The Inbox tab lists the cards of every open project, the ones that hold
+work first, and shows the selected one in full: context, the options or the steps, evidence.
+
+| You want to … | Do … |
+| --- | --- |
+| take the recommendation | **Enter** |
+| pick another option | click it, or press its number |
+| confirm a `do` or `look` card | tick the steps (their numbers), then **Done** or Enter |
+| add a note, or answer in your own words | **N**, type; Enter sends the text, a number or Done sends it as a note |
+| decide later | **Later** (L): hidden until tomorrow, in the app only |
+| talk it through | **Discuss** (D): the project's VS Code window comes forward, a line naming the card is in the clipboard |
+| take an answer back | **Undo** (Z) |
+
+An answer is written into the card's own file: `status: answered` and your choice under
+`## Answer`. The next `/refine`, `/build`, `/sprint` or `/roadmap check` in that project reads it
+and closes the card. That file is the only thing Scrum Control ever writes into a project.
+
 ## What it does not do
 
 - Send prompts to sessions, approve permissions, start or stop sessions or sprints, or run any
-  ai-scrum command — it is read-only and never writes into a project or into Claude Code's data
+  ai-scrum command — it never writes into Claude Code's data, and into a project only the answer
+  of a card (see Inbox): no code, no story, no commit
+- Show the cards of a project that has no open VS Code window and no live session
 - Expose anything over the network — no listening socket, no HTTP server, no telemetry, and by
   default no outbound requests either; the optional exact-context-window lookup and the optional
   update check (both opt-in, off by default) are the two exceptions, each making its own request

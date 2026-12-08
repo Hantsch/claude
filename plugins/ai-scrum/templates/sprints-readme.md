@@ -48,7 +48,8 @@ sprints/
      next release and the progress file.
    - **Clarification round:** deliberately open decisions (`## Open Questions` of the
      stories) are never decided by an agent — the orchestrator puts them to you bundled via
-     AskUserQuestion and records the answers as binding `(User)` decisions.
+     AskUserQuestion and records the answers as binding `(User)` decisions. Each question is
+     also a card in the cards folder, so it is visible outside the chat while the sprint waits.
    - **Refine:** all stories in parallel through fresh Opus agents, without further questions
      — detail decisions are made by the agents, verified against spec/guardrails and
      documented per story under `## Decisions (Sprint)`. New user questions coming out of
@@ -84,7 +85,9 @@ sprints/
    and decide about the **merge back into `branch-base`** (with `sprint-branch: false` the
    commits are already there; what is left is your push). There is nothing to accept by hand
    first. A protected branch only ever receives a deliberate release merge, never a sprint
-   branch directly.
+   branch directly. What a sprint leaves for you — the merge or the push, a blocked story's
+   decision, a manual check, a release verdict that is not `yes` — is one card each in the
+   cards folder (`asks-path` in `.claude/ai-scrum.md`); the final report lists them.
 
 The sprint is **resumable**: if the session dies, `/sprint SNN` continues at the
 first open spot based on `sprint.md` + story status.

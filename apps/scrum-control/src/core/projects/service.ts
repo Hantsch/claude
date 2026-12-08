@@ -143,6 +143,12 @@ export class ProjectsService {
     await this.recompute();
   }
 
+  /** Re-reads one project's ai-scrum files, then recomputes: after the app wrote a card's answer. */
+  async refreshProject(path: string): Promise<void> {
+    await this.monitor.refresh(path);
+    await this.recompute();
+  }
+
   /** Serialized: a call while one runs asks for one more pass instead of racing it. */
   recompute(): Promise<void> {
     if (this.disposed) return Promise.resolve();

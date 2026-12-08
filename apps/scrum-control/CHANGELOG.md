@@ -11,6 +11,25 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Inbox: answer what a project asks of you.** A new first tab in the main window lists the
+  cards ai-scrum (4.15 and later) writes for everything that waits on you - a decision, a manual
+  check, a merge - across all open projects, the ones that hold work first. The selected card
+  shows its context, its options or steps, and its evidence; a screenshot opens larger inside the
+  window. The tab shows the count of open cards, and next to it, in amber and from every tab, how
+  many of them hold work.
+- **One key answers a card.** Enter takes the recommendation or says Done, a number picks an
+  option or ticks a step, N adds a note or your own answer, L snoozes a card until tomorrow (in
+  the app only), D brings the project's VS Code window forward with a line naming the card in the
+  clipboard, Z takes the last answer back.
+- **The app now writes into a project, and only this:** your answer goes into the card's own
+  file, `status: answered` and your choice under `## Answer`. The next `/refine`, `/build`,
+  `/sprint` or `/roadmap check` reads it and closes the card. No code, story or other file is
+  touched, nothing is committed, and Claude Code's data stays untouched as before.
+- A change to a card refreshes the project at once: the cards folder is watched like the sprints
+  folder.
+- Not yet: cards of a project with no open VS Code window and no live session, and whether a
+  card is committed.
+
 ## 0.2.0 — 2026-11-18
 
 - **Ships as an installer instead of a portable EXE.** `ScrumControl-Setup-<version>.exe` installs

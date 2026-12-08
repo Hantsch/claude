@@ -16,7 +16,8 @@ Read `.claude/ai-scrum.md` first — paths, verify commands, branching, auto-com
 acceptance policy, `changelog-path`, `stage` and `core-journeys`, the `## Release` keys (`release-branch`, `release-verify`,
 `changelog-style`, `commit-style`) and doc language come from there. If it is missing, stop
 and say: run `/ai-scrum:setup` first. Below, `<sprints>` and `<requirements>` mean the
-corresponding paths from the profile.
+corresponding paths from the profile, and `<asks>` means `asks-path`, the cards folder — a
+profile without that key uses `docs/asks`.
 
 ## Core principle
 
@@ -38,6 +39,48 @@ continues.
 
 All state lives in files (`sprint.md`, story files, commits) — after a context reset
 `/sprint $1` is **resumable** and continues at the first open spot.
+
+## Cards — what waits on the user
+
+What needs the user exists only as a **card**: one small file in `<asks>` (`<asks>/README.md`
+shows one). `review.md`, `testplan.md`, the roadmap and your reports name a card by its id
+(`→ A007`); none of them carries the request itself.
+
+- **The file** is `<asks>/<id>-<slug>.md`. The id is `A` plus three digits, one above the
+  highest in `<asks>/` and `<asks>/done/` together (`A001` first). Frontmatter: `id`, `kind`
+  (`decide` | `do` | `look`), `status: open`, `story` (the id, or `none`), `sprint: $1`,
+  `holds` (`nothing`, or one line saying what waits for the answer), `assumed: none`, `created`
+  (the date). Body under fixed English headings, the text in `doc-language`: `# <title>` in one
+  line, `## Context` in at most three sentences, `## Task`, `## Evidence` (paths to screenshots
+  or logs, one per line, or `none`) and `## Answer`, left empty — it is the user's.
+- **`## Task` has a fixed shape**, because tools read the card too. `decide`: the options as a
+  numbered list, each `1. **Label**: explanation` — the label a short name, the explanation
+  what it brings and what it costs — and option 1 is the recommendation. `do` and `look`: the
+  numbered steps, then one line `Expect: <what the user should see when it worked>`, never as
+  a step of its own. `Expect:` stays English.
+- **What becomes a card here:**
+
+  | When | Card |
+  | --- | --- |
+  | an open question of a `draft` story (phase 1a, the follow-up of 1b) | `decide` · `holds: story <id> stays draft` |
+  | a blocked story (phases 1b, 2) | `decide` · `holds: story <id> is blocked` |
+  | a `manual residue` criterion (phase 2 — the build agent writes it, `build.md` step 7b) | `look` or `do` · `holds: nothing` |
+  | the reviewed sprint (phase 3): the merge into `branch-base`, or the push | `do` · `holds: nothing` |
+  | `releasable: NO` or `UNVERIFIED` (phase 4) | `do` or `decide`, titled with the verdict · `holds: nothing` |
+
+- **You write them, never a parallel agent** — two refine agents would hand out the same id.
+  Build agents run one after another and write their own.
+- **One card per matter.** A line that already names its card gets no second one (resume), and
+  an open card for the same matter is updated instead of doubled.
+- **An answered card** has `status: answered` and the answer under `## Answer`: its first line
+  is the choice — the option's number and label (`1. CSV only`) for a `decide`, `Done` for a
+  `do` or `look` — every further line a note, and an answer in neither shape is free text. Act
+  on it (phase 1a), then close it: `status: closed`, and `git mv` the file to `<asks>/done/` (a
+  card that was never committed: a plain move). An answer given in the chat is written into the
+  card's `## Answer` first, in that shape, and handled the same way.
+- **`holds` changes nothing about the run.** Only an open question and a block hold work, exactly as
+  before there were cards: the story stays `draft` or blocked. Every other card is `holds: nothing` — the
+  sprint goes on, and the card tells the user what was left out or assumed.
 
 ## Status lines — what the user gets while the run is silent
 
@@ -106,7 +149,9 @@ that "knew" its agent had stopped while it was still editing the tree has happen
    the sprint's review commit on the work branch is one of phase 4's own (roadmap check, fix
    from the release check, merge of the release branch — `## Commit subjects`): then phase 4
    was interrupted or is asked again, and only phase 4 runs, from step 1.
-3. `git status` must be clean. Foreign uncommitted changes → abort and ask the user.
+3. `git status` must be clean. Foreign uncommitted changes → abort and ask the user. An
+   uncommitted card under `<asks>` is not foreign — phase 4 and `/release-check` write the
+   release card without a commit — and rides in this run's next commit that adds everything.
 4. **The work branch.** `sprint-branch: true` (also when the key is missing) → the sprint
    works on its own branch, named after `sprint-branch-pattern`, cut from `branch-base`.
    `sprint-branch: false` → the work branch **is** `branch-base`: no branch is cut and every
@@ -193,13 +238,25 @@ because a project can switch style between sprints:
 
 Before any refine agent starts:
 
+**Answered cards first** (`## Cards`) — on every start of this command, a resume into a later
+phase included: every card in `<asks>` with `status: answered` whose `sprint` is `$1` or whose
+`story` is in the sprint list is acted on and closed before anything is asked or continued. A
+decision — the chosen option with its note — is recorded exactly as step 3 records an answer.
+Feedback (free text, or a note under `Done`) is a fix in the
+story it names while that story is still open in this sprint — written into the story as a
+`(User)` line for its refine or build — otherwise a story draft
+(`<requirements>/_TEMPLATE.md`, `status: draft`) that the review links under its findings.
+
 1. From every story in the sprint list with status `draft`, read `## Open Questions`. Skip
    entries already marked as answered (resume). If any are open, say so in one line before
    asking — `3 open questions in 114, 116 block the start; the run continues once they are
    answered` — because a sprint started before leaving the desk waits here until someone comes
    back (measured: a sprint started at 17:14 asked at 17:27 and got its answers at 05:50 the
    next morning). Open questions are best resolved in planning, with `/refine`, before
-   `/sprint` is called; this round exists for the ones that slipped through.
+   `/sprint` is called; this round exists for the ones that slipped through. Every entry you
+   are about to ask (step 2) that names no card yet gets one first (`decide`,
+   `holds: story <id> stays draft`), its id at the end of the entry's line — the question is
+   then visible outside this chat while the run waits.
 2. If open entries exist: put them to the user **bundled** via `AskUserQuestion` (max. 4
    questions per call, as many calls as needed). Per question: one sentence of story
    context, sensible answer options derived from spec/concept doc, one marked as
@@ -207,7 +264,9 @@ Before any refine agent starts:
    balancing placeholders — those belong to the agents.
 3. Write each answer into the affected story immediately: under `## Decisions (Sprint)` as
    `- **(User)** <short form of the question>: <decision>`, and mark the entry under
-   `## Open Questions` as `~~…~~ answered → Decisions (Sprint)`.
+   `## Open Questions` as `~~…~~ answered → Decisions (Sprint)`. Then write the answer into
+   the card's `## Answer` — the option's number and label in the first line, what the user
+   added below it — and close the card.
 4. Phase 1b starts only once every question asked has been answered and recorded.
 
 ## Phase 1b — Refine (all stories, in parallel)
@@ -229,6 +288,9 @@ Prompt (self-contained, the agent does not know this session):
   - **No questions to the user** (you cannot reach them). The deliberately open decisions
     are already answered under `## Decisions (Sprint)`, marked `(User)` — they are
     **binding** and are not re-decided or reinterpreted.
+  - **No cards.** Do not write, read or close a card: you run next to other refine agents,
+    and two of you would hand out the same id. An open question stays in `## Open Questions`;
+    the orchestrator writes its card.
   - All **other** detail questions you decide yourself: against acceptance criteria, linked
     stories, the roadmap plus the concept linked for the milestone, and the guardrails in
     `CLAUDE.md` + the profile's context files. Document every decision with a one-sentence
@@ -252,7 +314,10 @@ Prompt (self-contained, the agent does not know this session):
 **Follow-up:** if a story came back with `BLOCKED: user question`, put the new questions to
 the user (as in phase 1a), record the answers and start exactly ONE more refine round for
 those stories. Stories still blocked afterwards are marked in their `sprint.md` line
-(`(blocked: <reason>)`) — they are skipped in phase 2.
+(`(blocked: <reason>)`) — they are skipped in phase 2. The line names the card too
+(`→ A007`): the one of the question that is still open, or — for a block that is no open
+question — a `decide` card of its own (`## Cards`: the context is the reason, the options are
+the ways out, the one you recommend first).
 
 **Then one line of tiers**, from the refine returns, before the first build starts —
 `Tiers: 114 D5/hard 1 · review default+hard — 115 D6/hard 1 · review default — …`. It is not
@@ -284,6 +349,8 @@ it returns the closing line, before the commit (`## Status lines`). Prompt (self
     return `BLOCKED: <reason>`. QA rules apply without exception — never weaken tests to go
     green.
   - Do not commit (the orchestrator does that).
+  - **Cards:** the `manual residue` cards of `build.md` step 7b carry `sprint: $1`. A blocker
+    is not yours to turn into a card — return `BLOCKED`, the orchestrator writes it.
   - **Narrow gate only.** Verify with step 5 of `build.md` as written — `test-story` /
     `e2e-story` where the profile sets them. Skip step 6b and the closing line of step 11:
     the full regression gate is the sprint's, and runs once after the last story.
@@ -316,6 +383,10 @@ and only on the work branch (never push, never on a `protected-branches` entry).
 - Story `BLOCKED`: commit the partial changes with the blocked subject (`## Commit subjects`) so they do
   not bleed into the next story's diff; mark the story in `sprint.md`. If a later story
   depends on the blocked one, skip it too (with a note) instead of building on a broken base.
+  Before that commit, write the story's `decide` card (`## Cards`: the context is the blocker,
+  the options are the ways out — typically refine it again with the gap named, split it, drop
+  it — the one you recommend first), so it rides in the commit, and name it on the story's
+  `sprint.md` line (`→ A007`).
 - **Anything else is a failed agent, not a pause.** A return that is neither `done` nor
   `BLOCKED` — a status sentence ("waiting for D2", "sent a nudge to the D8 agent"), an API
   error, nothing at all — means the build stopped: it is a subagent, and whatever it said it
@@ -464,8 +535,8 @@ story builds together.
      decision-free, as a tech-debt line for step 3. This
      section links to them and keeps no list of its own. Measured without it: ~15 and ~25
      unfixed findings in two sprints' reviews, none of which ever left them.
-   - **Blocked / open:** blocked stories with their reason and the question the user has to
-     decide.
+   - **Blocked / open:** blocked stories with their reason and the id of the card that asks
+     the user to decide (`→ A007`) — the question itself stays in the card.
    - **Regression gate:** from `## Regression gate` in `sprint.md` — the commands, the
      result, and per failure the test, the story it was bisected to and what happened (fixed
      in which commit, blocker, pre-existing, flaky). A regression that is still red is listed
@@ -475,7 +546,7 @@ story builds together.
      each one (from the Done sections) — and separately every `manual residue` with its
      reason. That list is the sprint's acceptance record. It is also the honest place to say
      that a criterion was covered a level below the real surface because the `e2e` harness
-     does not exist yet.
+     does not exist yet. A residue's line names its card (`→ A007`).
    - **Tier record:** one table from the `tiers:` lines the build agents returned — story ·
      Ds · hard Ds · review stages · review cycles · agents dispatched · build minutes (from the
      trail) — plus a totals row and one sentence: did the second-stage (hard) review find
@@ -498,6 +569,17 @@ story builds together.
      (where to click, what to type), **expected result**. Only use cases from stories actually
      implemented in this sprint, no invented features.
    - **`off`:** skip the file entirely.
+
+   Where the file is written, every manual-residue item in it names its card (`→ A007`).
+2b. **The sprint-end card** (`## Cards`). What now waits on the user to end the sprint is one
+   `do` card, `story: none`: with `sprint-branch: true` the merge of the sprint branch into
+   `branch-base`, with `false` the push of `branch-base`. Its steps are numbered — read
+   `<sprints>/done/$1/review.md`, then the merge or the push, then the `Expect:` line with
+   what the branch looks like afterwards — and its context says in one
+   sentence what the sprint delivered and, if phase 2b left a merge blocker, that the merge
+   waits for it. An open card for the same step from an earlier sprint is updated (`sprint: $1`,
+   the new context) instead of a second one. It is written here so that it is in the review
+   commit.
 3. **Update the roadmap** (`roadmap-path`) — it is a one-screen map, and this step touches
    exactly three places in it, never more:
    - **The milestone's table row:** sprint link (to `review.md` at its final path,
@@ -513,7 +595,8 @@ story builds together.
      as its source. Remove lines this sprint has made obsolete — a story that paid a debt
      removes its line. Anything bigger is a story draft (step 1), not a roadmap line.
    - **"Where we stand"** and "As of": rewrite the block (max. five lines) — what was just
-     finished, what is next, what is waiting on the user (the merge).
+     finished, what is next, and the cards line: how many cards are open, with a link to
+     `<asks>` — the count, never the requests (its shape: `.claude/commands/roadmap.md`).
    If every milestone of a concept's phase is thereby `done`: `git mv` the concept to
    `systems-path` and update its status line.
 4. **If `changelog-path` is set in the profile:** check that every story done in this sprint
@@ -572,6 +655,11 @@ roadmap check of step 1 says so in the roadmap's `## Stage`; you do not change t
    changed files, commit them with the roadmap-check subject (`## Commit subjects`). Its report
    goes into the final report — the stage line with its advice and `tech debt <n>/<limit>`
    included, never dropped by compaction.
+   **Cards:** where step 3 will run, close — before the agent starts — the release card an
+   earlier run of this phase or of `/release-check` left open (the open card titled
+   `releasable: …`), with `superseded: phase 4 of $1 ran again` under its `## Answer`
+   (`## Cards`): this run reaches its own verdict. That change, the cards the agent closed and
+   a card that is still uncommitted count as changed files of this step's commit.
 2. **The release branch, once more.** Part B of `.claude/commands/release-check.md` again: if
    `origin/<release-branch>` moved during the sprint (a release, a hotfix), merge it in exactly
    as phase 0 step 4 does — before the check, so nothing is committed after it. A conflict is
@@ -614,6 +702,15 @@ roadmap check of step 1 says so in the roadmap's `## Stage`; you do not change t
    The check's own record line in `.git/ai-scrum/release-checks.jsonl` (its F6, with `"sprint":
    "$1"`) is not a repository file and not a commit; the next sprint's phase 0 compares it with
    what GitHub did. Then delete the release check's `<work>` directory.
+   **A verdict `NO` or `UNVERIFIED` is also one card** (`## Cards`), `story: none`: its title
+   is the verdict up to its first reason (`releasable: NO — <step>: <reason>`), `## Context`
+   names what went red or did not run, `## Task` is what unblocks it — `do` with numbered steps
+   and their `Expect:` line when one action does (a merge, a secret, a dry-run mode, the
+   release job's first run), `decide` when the user has to choose between ways out, the one
+   you recommend as option 1. The
+   card is written, **not committed**: a commit after the check would move `HEAD` off the tree
+   the verdict and its record name. It rides in the next commit that adds everything, and the
+   final report marks it `(uncommitted)`. `yes` and `not tracked` write no card.
 
 ## Closing the run — before the final report
 
@@ -661,6 +758,21 @@ user's decision — with `sprint-branch: false` instead that the commits are alr
 `branch-base` and pushing them is the user's decision. A `protected-branches` entry is never
 the target of a sprint branch merge you make.
 
+**Last, what waits on the user — as a list, never as prose.** Every open card in `<asks>`
+(Grep `status: open`; read the folder, not your memory), this sprint's first, one line each with
+id, kind and title, or `Waiting on you: nothing`:
+
+```
+Waiting on you:
+- A012 · do · Merge sprint/S22 into dev
+- A013 · do · releasable: NO — release job package has never run on a runner (uncommitted)
+- A011 · look · 107: the installer shows the signed publisher
+```
+
+The merge or the push, a blocked story's decision, a manual check and a verdict that is not
+`yes` are in this list as their cards. The lines above it say what happened and may name a
+card's id; they do not repeat a card's steps or options.
+
 ## Rules
 
 - **Never push. Never commit on a protected branch. No merge** — that is the user's job. Two
@@ -687,6 +799,10 @@ the target of a sprint branch merge you make.
   for a real reason (an OS dialog, specific hardware, a paid external service) land on a human,
   each with that reason. They are listed in the review and, per the `testplan` setting, in
   `testplan.md`. They do not hold a story or the sprint open.
+- **What needs the user exists only as a card.** An open question, a blocked story, a manual
+  check, the merge or the push, a release that is not `yes`: each is one card in `<asks>`
+  (`## Cards`). `review.md`, `testplan.md`, the roadmap and the final report may name a card;
+  none of them carries the request itself.
 - Auto-commits apply only to `/sprint` on the work branch; elsewhere "never
   commit without being asked" still holds.
 - **Never end a turn waiting for an agent.** A turn without a tool call ends your run — "I'll

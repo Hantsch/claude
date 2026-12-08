@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrum Control inbox · prototypes</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="base.css">
+<script src="base.js"></script>
+</head>
+<body>
+<nav class="proto-nav"></nav>
+<div class="proto-page">
+  <h1>Scrum Control inbox · two ways to answer cards</h1>
+  <p>Everything ai-scrum needs from you is a card in <code>docs/asks/</code> of its project: a decision,
+    something to do by hand, something to look at. Both pages show the same seven open cards from
+    three projects in the app's main window, at its real size (1080 × 720), and let you answer them.
+    Only the flow differs. Everything runs on sample data in memory; a reload brings it back.</p>
+
+  <div class="proto-tiles">
+    <a class="proto-tile" href="v1-inbox.html">
+      <h3><span>1</span>List and card</h3>
+      <p>A new first tab "Inbox". Left the cards, the ones that hold work first; right the selected
+        card with Context, Task, Evidence and Answer. Filters by project and kind, and "holds work only".</p>
+      <div class="judge">Judge: can you read a card at a glance and answer it with one click or key?
+        Is it clear which cards hold work, from every tab?</div>
+    </a>
+    <a class="proto-tile" href="v2-round.html">
+      <h3><span>2</span>Round of questions</h3>
+      <p>"Start round (7)" shows one card at a time, large, with the progress. Cards that hold work
+        come first; after each answer the next card comes in. A summary closes the round.</p>
+      <div class="judge">Judge: does it feel like being asked, one thing after the other? Are the
+        controls large enough, and is the way back clear?</div>
+    </a>
+  </div>
+
+  <h2>The same in both</h2>
+  <table class="proto-table">
+    <tr><th>Card</th><th>Answer</th><th>Keys</th></tr>
+    <tr><td><code>decide</code></td><td>The options are the buttons; the first is the recommendation. One click picks.</td><td>1 to 9 picks, Enter takes the recommendation</td></tr>
+    <tr><td><code>do</code>, <code>look</code></td><td>The steps are a checklist. Done, Later, Discuss.</td><td>1 to 9 ticks a step, Enter is Done</td></tr>
+    <tr><td>any</td><td>A note with the answer, or free text as the answer.</td><td>N for the field, Enter sends the text</td></tr>
+    <tr><td>any</td><td>Later snoozes the card in the app only. Discuss stands for a jump to the project's Claude Code session (stub).</td><td>L, D</td></tr>
+    <tr><td>answered</td><td>Leaves the open list, the counts drop. Stays under "Answered" with Undo until a workflow command closes it.</td><td>Z takes the last answer back</td></tr>
+  </table>
+  <ul>
+    <li>A card that holds work has the amber bar and says what waits. Its count stands beside the
+      Inbox tab on every tab, apart from the open count.</li>
+    <li>Under every answer stands where it goes: the card file, <code>status: answered</code>. "show"
+      opens the lines the app would write. This is the first thing the app writes into a project.</li>
+    <li>A command in a step copies on click. A screenshot opens larger (E).</li>
+    <li>The theme follows the system, as the app does; the switch in the bar above forces one.</li>
+  </ul>
+
+  <h2>Sample data</h2>
+  <p>Eight invented cards: seven open, one answered this morning. Two hold work (a question that
+    keeps a story in draft, a blocked story). One is the merge at the end of a sprint, one a
+    <code>releasable: NO</code> that is not committed yet, one a <code>look</code> card with a
+    screenshot (a drawn placeholder).</p>
+
+  <h2>Where the prototype guesses</h2>
+  <p>The sample cards are kept as the markdown files ai-scrum writes and are parsed as the app would
+    parse them. Four things are not in the format and are guessed or added by hand:</p>
+  <ul>
+    <li>An option's short label and its explanation: split at the first colon.</li>
+    <li>What to expect in a <code>do</code> or <code>look</code> card: a step that starts with "Expect:" or "You should see:".</li>
+    <li>What the answer looks like in the file: "1. label", "Done." or the text, then the note.</li>
+    <li>"uncommitted" and the story's title: from git and from the story file, not from the card.</li>
+  </ul>
+</div>
+<script>SC.nav('index.html')</script>
+</body>
+</html>

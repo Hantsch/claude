@@ -65,6 +65,8 @@ function summary(over: Partial<ProjectScrumSummary> = {}): ProjectScrumSummary {
     architect: { since: 14, every: 20, due: false, lastReview: '2026-10-12' },
     backlog: { open: 23, ready: 4, unplanned: 6 },
     updateHints: [],
+    cards: [],
+    closedCards: 0,
     attention: { stalled: false, stalledMinutes: 0, blocked: false, blockedStory: null, releaseNo: false, releaseMissed: false },
     bandLine: 'no sprint',
     ...over,

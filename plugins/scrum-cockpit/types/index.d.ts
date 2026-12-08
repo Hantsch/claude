@@ -160,6 +160,56 @@ export type ReleaseProfile = {
   commitStyle: string | null
 }
 
+// One option of a `decide` card, `1. **Label**: explanation`. Option 1 is the recommendation.
+export type CardOption = {
+  // Its place in the list, from 1: the number an answer names.
+  number: number
+  label: string
+  // The explanation after the label, '' when the option has none.
+  text: string
+}
+
+// What stands under a card's `## Answer`: the choice in its first line, the note below it.
+export type CardAnswer = {
+  // The option the first line names (`2. JSON only`); null for `Done` and for free text.
+  option: number | null
+  // The first line is `Done`.
+  isDone: boolean
+  // The lines below the choice; for free text, every line.
+  note: string[]
+}
+
+// One card of the cards folder (the profile's `asks-path`): something that waits on the user.
+// Its texts keep their inline markdown (code spans, links, bold), hard-wrapped lines joined.
+export type Card = {
+  // `A007`. Ids run per project, so across projects a card is its project and its id.
+  id: string
+  // The file, from the project root: `docs/asks/A007-export-format.md`.
+  path: string
+  kind: 'decide' | 'do' | 'look'
+  // A `closed` card is in `done/` and only counted (`Snapshot.closedCards`).
+  status: 'open' | 'answered'
+  title: string
+  // The story the card belongs to and its title (also of a story in `done/`), null for none.
+  story: string | null
+  storyTitle: string | null
+  sprint: string | null
+  // What waits for the answer, as written; null for `holds: nothing`.
+  holds: string | null
+  // The option the work went on with; null for `assumed: none`.
+  assumed: number | null
+  created: string | null
+  context: string[]
+  // `decide`: the options. `do` and `look`: the steps and the `Expect:` line.
+  options: CardOption[]
+  steps: string[]
+  expect: string | null
+  // Paths to screenshots or logs, as written; empty for `none`.
+  evidence: string[]
+  // Null while `## Answer` is empty. Set on an `open` card: the status line was forgotten.
+  answer: CardAnswer | null
+}
+
 export type Snapshot = {
   root: string
   hasScrum: boolean
@@ -172,6 +222,9 @@ export type Snapshot = {
   stories: Story[]
   doneStories: number
   openTopics: string[]
+  // The cards outside `done/`, open and answered, by id; and how many `done/` holds.
+  cards: Card[]
+  closedCards: number
   techDebt: TechDebt
   architect: ArchitectReview
   launch: Record<string, Launch>

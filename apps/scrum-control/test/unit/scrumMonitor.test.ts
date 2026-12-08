@@ -172,16 +172,16 @@ describe('ScrumMonitor', () => {
   });
 
   describe('watching', () => {
-    it('watches .claude and the sprints path of the profile for a local project', async () => {
+    it('watches .claude, the sprints path and the cards folder of the profile for a local project', async () => {
       const files = idleFiles();
-      files[`${PROJECT}/.claude/ai-scrum.md`] = 'sprints-path: planning/sprints/\n';
+      files[`${PROJECT}/.claude/ai-scrum.md`] = 'sprints-path: planning/sprints/\nasks-path: planning/cards/ <!-- the cards -->\n';
       const h = harness(files);
       h.monitor.setProjects([PROJECT]);
       await settle();
       // First the default, then the profile's own once the scan has read it.
       expect(h.watches.map((w) => w.paths)).toEqual([
-        [`${PROJECT}/.claude`, `${PROJECT}/docs/sprints`],
-        [`${PROJECT}/.claude`, `${PROJECT}/planning/sprints`],
+        [`${PROJECT}/.claude`, `${PROJECT}/docs/sprints`, `${PROJECT}/docs/asks`],
+        [`${PROJECT}/.claude`, `${PROJECT}/planning/sprints`, `${PROJECT}/planning/cards`],
       ]);
       expect(h.watches[0]?.closed).toBe(true);
       expect(h.watches[1]?.closed).toBe(false);

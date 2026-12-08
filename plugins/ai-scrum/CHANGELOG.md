@@ -12,6 +12,40 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Cards: what waits on you is one small file in a list, not a sentence in a story, a review or
+  the roadmap.** New folder `docs/asks/` (profile key `asks-path`) with one card per request:
+  `A007-<slug>.md` with `kind` (`decide`, `do`, `look`), `status` (`open`, `answered`, `closed`),
+  `story`, `sprint`, `holds`, `assumed` and `created`, and the sections Context, Task, Evidence
+  and Answer.
+  `/refine` writes a `decide` card for every open question that keeps a story `draft`, `/build` a
+  `look` or `do` card for every `manual residue` criterion, `/sprint` one for a blocked story, one
+  for the merge or push that ends the sprint and one for a release verdict `NO` or `UNVERIFIED`,
+  and `/release-check` one for a `NO` when you run it yourself. The story, the review and the
+  test plan name the card by its id; the roadmap's "Where we stand" shows the count of open cards
+  with a link, and a sprint's final report lists them one line each. The format is in
+  `docs/asks/README.md`.
+- **A card has one shape, so a tool can show it and write your answer.** The options of a
+  `decide` card are `1. **Label**: explanation`, and option 1 is the recommendation. A `do` or
+  `look` card ends its numbered steps with one line that starts with `Expect:` and says what
+  you should see. Where work went on with one option, `assumed` names its number.
+- **Commands read your answers.** Write your answer under `## Answer` — first line the option's
+  number and label (`1. CSV only`) or `Done`, any note below it, or free text — and set
+  `status: answered`: the next `/refine`, `/build` or `/sprint` that concerns the card, and
+  `/roadmap check` for every other one, records a decision in the story's
+  `## Decisions (Sprint)`, turns feedback into a fix or a new story draft, and moves the card to
+  `docs/asks/done/`. In a sprint's clarification round you can still answer in the chat; the
+  answer is written into the card.
+- **A card holds work only when it says so.** `holds: nothing` is the default. Only the
+  open-question cards hold something, as before: their story stays `draft`. No command blocks on
+  anything it did not block on before.
+- **After updating:** `/ai-scrum:setup` adds `asks-path: docs/asks` to the profile without a
+  question and creates `docs/asks/` with its README; a profile without the key works too, every
+  command then uses `docs/asks`. Open questions of existing stories get their cards the next time
+  `/refine` or `/sprint` touches the story; nothing is migrated in bulk, and manual residues of
+  stories that are already done get none. The release card of `/sprint` phase 4 and of
+  `/release-check` is written after the check and left uncommitted, so that the checked commit
+  stays the last one; `/sprint` does not treat an uncommitted card as a foreign change.
+
 ## 4.14.0 — 2026-11-19
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

@@ -15,7 +15,8 @@ Run the roadmap ritual: **$ARGUMENTS** (no argument: run `check` first, then off
 Read `.claude/ai-scrum.md` first — `roadmap-path`, `requirements-path`, `sprints-path`,
 `concepts-path`, `systems-path`, id formats, `doc-language` and the `## Stage` keys come from
 there. If it is
-missing, stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first.
+missing, stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first. `<asks>` below means
+`asks-path`, the cards folder — a profile without that key uses `docs/asks`.
 
 ## Role
 
@@ -32,7 +33,9 @@ The roadmap has exactly these sections, in this order, as laid out in the templa
 
 1. **Where we stand** — max. five lines, rewritten every time, never appended to: current
    phase/milestone and what is being built, what was finished last, the next concrete step,
-   anything waiting on the user.
+   and the cards line — what waits on the user, as the count of open cards with a link to
+   `<asks>`, never as the requests themselves: `Waiting on you: 3 cards → [docs/asks/](asks/)`
+   (in `doc-language`, the link relative to the roadmap). No open card: the line is dropped.
 2. **Stage** — one line, `Stage: <stage> · signals: <list>`, then the open advice, one line
    each with its command (mode `check`, step 5). Only `check` writes it.
 3. **Phase overview** — one table row per phase, with milestones done/total.
@@ -49,8 +52,8 @@ The roadmap has exactly these sections, in this order, as laid out in the templa
 Everything that does not fit a budget belongs somewhere else and is linked from here:
 findings, gaps, manual residue and criteria covered below the real surface → the sprint's
 `review.md`; decisions → the story's `## Decisions (Sprint)` or `sprint.md`; scope and
-rationale → the concept. A gap that matters becomes a tech-debt line or a story, never a
-paragraph in the roadmap.
+rationale → the concept; what waits on the user → a card in `<asks>`. A gap that matters
+becomes a tech-debt line or a story, never a paragraph in the roadmap.
 
 ## Mode `check` — sync, drift and compaction
 
@@ -63,6 +66,20 @@ paragraph in the roadmap.
      under `done/`.
    - `<concepts>/` — concepts without a line in the roadmap; concepts whose phase has every
      milestone `done` in the roadmap (→ they belong in `<systems>/`).
+   - `<asks>/` — the cards outside `done/`: how many are `open`, and which are `answered`
+     (Grep their `status:` line).
+2b. **Answered cards.** What needs the user exists only as a card in `<asks>`
+   (`<asks>/README.md` shows one); this mode writes none and closes the answered ones nobody
+   else will. A card with `status: answered` whose `story` is `none` or done **and** whose
+   `sprint` is `none` or done is acted on here, by the first line of its `## Answer`: a `do` or
+   `look` card answered `Done` with no note needs nothing more; a decision (`<n>. <label>`,
+   with its note) stays in the card, which is its record, and is named in the report; feedback
+   (free text, or a note under `Done`) becomes a story draft (as in `plan` step 3,
+   `status: draft`), or one tech-debt line when it is small and needs no decision. Then close
+   the card:
+   `status: closed`, and `git mv` the file to `<asks>/done/` (a card that was never committed:
+   a plain move). An answered card of an open story or a running sprint is left alone —
+   `/refine`, `/build` and `/sprint` read those at their start.
 3. Correct every deviation directly in the roadmap:
    - A milestone whose stories are all `done` is **`done`** with the date of its last
      sprint — acceptance happened inside the sprint through the tests, there is no separate
@@ -128,7 +145,7 @@ paragraph in the roadmap.
 6. Compact to the budgets: every cell or line that exceeds its budget is cut back to the one
    sentence that carries the status, and the detail is pointed at (linked), not kept. Remove
    tech-debt lines that are done or have become stories. Rewrite "Where we stand" from the real
-   state and set "As of".
+   state — its cards line from the cards still open after step 2b — and set "As of".
 7. **A roadmap in an older shape** (milestone paragraphs, "Gaps/notes", struck-through items)
    is rebuilt into the seven sections on the first `check`, after an explicit yes from the user
    via `AskUserQuestion`. Say plainly what will not be carried over: the paragraph detail,
@@ -139,7 +156,8 @@ paragraph in the roadmap.
    without asking.
 8. Report compactly: drift corrected, what was aged, moved or found stale (step 4), what was
    compacted or dropped, state of the current phase, what is waiting unprioritised, the stage
-   line with its advice, and `tech debt <n>/<limit>`.
+   line with its advice, and `tech debt <n>/<limit>`. Last, the cards: those this run closed,
+   and the open ones as a list, one line each with id, kind and title — never retold as prose.
 
 ## Mode `plan` — cut the next sprint (together with the user)
 
@@ -194,7 +212,11 @@ paragraph in the roadmap.
 ## Rules
 
 - Do not commit, do not push. No implementation, no refine — only the roadmap, story drafts
-  and `sprint.md`. Never the profile: stage advice is advice.
+  and `sprint.md`, plus the answered cards `check` closes. Never the profile: stage advice is
+  advice.
+- **What needs the user exists only as a card.** The roadmap carries the count of open cards
+  and a link to `<asks>`, never a request itself — not in "Where we stand" and not in a
+  milestone note.
 - Milestone granularity, table rows, one sentence: never copy story status lists, findings or
   decisions into the roadmap. If you are about to write a second sentence into a cell, link
   instead.

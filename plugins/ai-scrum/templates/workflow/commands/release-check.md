@@ -26,8 +26,9 @@ honestly where it could not.
 
 **What it enforces: nothing.** It runs commands in a throwaway clone outside the repository and
 prints a verdict. It does not merge, commit, tag, push or publish, and it changes no file of the
-repository. A required status check on the release branch is what actually stops a red PR from
-being merged; that is a repository setting, and the user's.
+repository — with one exception, the card that tells the user what a `NO` waits for
+(`## The card`). A required status check on the release branch is what actually stops a red PR
+from being merged; that is a repository setting, and the user's.
 
 ## Project profile
 
@@ -54,6 +55,7 @@ fallback named here, and the report says which fallback was used.
 - `build`, `test`, `lint`, `typecheck` — the stand-ins when there is no CI configuration at all,
   and the short suites of `release-verify: none`. `e2e-cleanup` — run before a step that starts
   the app.
+- `asks-path` — the cards folder, `<asks>` below. Missing: `docs/asks`.
 
 A `pwsh` in a profile command or a workflow step runs as `powershell -NoProfile
 -ExecutionPolicy Bypass` where `pwsh` is not installed (a script that targets 5.1 runs the
@@ -436,7 +438,8 @@ place.
 - **W — warnings**, one line each: W1 bump (plain subjects), W2 runtime major differs
   (`node 22 here, .node-version says 20`), W3 flaky tests, advisory steps red, conditions that
   could not be emulated (TEMP, an OS), a dirty working tree (`git status --porcelain` not empty:
-  the check ran on `HEAD`; commit exactly that, or the PR runs on a different tree), a `pwsh`
+  the check ran on `HEAD`; commit exactly that, or the PR runs on a different tree — an
+  uncommitted card in `<asks>` alone is not a dirty tree), a `pwsh`
   substitution, W4 a published section already damaged on the release branch (B4), W5 a CI system F3b cannot
   check mechanically, W6 a release workflow changed since it last ran on the release branch (F3c),
   W7 a token on a step that builds (F3c).
@@ -451,17 +454,52 @@ place.
 - **The trail's `done` line** (`## Trail`), with the verdict line exactly as reported — also when
   the verdict is NO or UNVERIFIED, and also for `release-verify: none`, so a watcher never sees a
   check that started and never ended.
+- **The card**, when no sprint runs this command: `## The card` below.
 - Then clean up: `rm -rf "<work>"` — except when the caller still needs the step logs (`/sprint`
   phase 4 fixing a red step); then the caller deletes it once its verdict is final.
 
 The verdict is reported, never committed: writing it into the repository would be a commit after
 the check.
 
+## The card — a `NO` waits on the user
+
+What needs the user exists only as a **card**: one small file in `<asks>` (`<asks>/README.md`
+shows one). The report states the verdict; the card is where the request to act on it lives.
+
+Only in full mode, and only when no sprint runs this command (`<sprint>` is `-`, `## Trail`):
+`/sprint` writes its own card in its phase 4, and `base` mode writes none. After the report
+(F6):
+
+1. **At most one release card is open** — the open card in `<asks>` whose title starts with
+   `releasable:`. One that an earlier run left is closed now, whatever the new verdict: the new
+   verdict line under its `## Answer`, `status: closed`, and `git mv` to `<asks>/done/` (a card
+   that was never committed: a plain move).
+2. **A verdict `NO` becomes the new one:** `<asks>/<id>-<slug>.md`, the id `A` plus three
+   digits, one above the highest in `<asks>/` and `<asks>/done/` together (`A001` first).
+   Frontmatter: `id`, `kind`, `status: open`, `story: none`, `sprint: none`, `holds: nothing`,
+   `assumed: none`, `created` (the date). Body under fixed English headings, the text in
+   `doc-language`: `# releasable: NO — <step>: <reason>` (the verdict up to its first reason),
+   `## Context` (at most three sentences: the merge that was checked and what went red, with
+   its first error line), `## Task` (`kind: do` when one action unblocks it: the numbered
+   steps, then one line `Expect: <what the user should see when it worked>`, never as a step
+   of its own; `kind: decide` when the user has to choose between ways out: the options as
+   `1. **Label**: explanation`, option 1 the one you recommend), `## Evidence` (`none` — the
+   step logs go with `<work>`) and `## Answer`, left empty: it is the user's. The shape of
+   `## Task` is fixed because tools read the card too, and `Expect:` stays English. `yes` and
+   `UNVERIFIED` write no card.
+3. **Written, never committed** — this command commits nothing. The report's last line names
+   it: `card: A012 · <asks>/A012-<slug>.md (uncommitted)`.
+
 ## Rules
 
 - **Never merge, commit, tag, push or publish, never change a repository file.** Everything this
   command writes is under `<work>`, outside the repository, plus its record line, B7's outcomes
-  and two trail lines in `.git/ai-scrum/` — inside `.git`, never tracked.
+  and two trail lines in `.git/ai-scrum/` — inside `.git`, never tracked. The one exception is
+  the release card in `<asks>` (`## The card`): written, never committed.
+- **What needs the user exists only as a card.** The verdict line keeps its fixed shape,
+  `· <what unblocks it>` included — the scrum cockpit reads it. The steps the user has to take
+  live in the card of a `NO`; the report names that card and does not spell them out a second
+  time.
 - **It checks itself twice:** F3b, before the run, that the plan names every workflow step; B7,
   on the next run, that its earlier verdicts matched what GitHub then did.
 - **Each step once.** The only re-run is the isolated re-run of a failed test that tells red from

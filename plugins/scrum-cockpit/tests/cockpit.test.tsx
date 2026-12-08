@@ -3,13 +3,17 @@ import type { On } from 'claude-code'
 
 import {
   activeSprint,
+  cardAnswerLines,
   currentMilestone,
   indexCount,
   isArchitectDue,
   isDebtDue,
   isDone,
+  openCards,
   parseAdvice,
+  parseAnswer,
   parseBranching,
+  parseCard,
   parseReleaseProfile,
   parseReleaseRecord,
   parseReleaseTrail,
@@ -20,6 +24,8 @@ import {
   unplannedMilestones,
   unplannedStories,
   updateHints,
+  withCardAnswer,
+  withoutCardAnswer,
   withProfileValue,
 } from '../hooks/scan'
 import type { Reader } from '../hooks/scan'
@@ -263,6 +269,9 @@ test('the scanner reads milestones, sprints, stories and versions', async () => 
   expect(snap.doneStories).toBe(1)
 
   expect(snap.openTopics).toEqual(['Plugin store'])
+  // A project from before the cards: no folder, no cards.
+  expect(snap.cards).toEqual([])
+  expect(snap.closedCards).toBe(0)
   // The legacy "Follow-ups worth doing" heading is the tech debt list; its placeholder is not.
   expect(snap.techDebt).toEqual({ count: 1, limit: 10, roadmapItems: 1, stories: [] })
   // A profile without `## Stage`: live, the behaviour from before stages.
@@ -999,4 +1008,262 @@ test('idle: below the thresholds no button and no band hint; a planned sprint st
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^⚠ tech debt/ })).toBeUndefined()
   await band.unmount()
+})
+
+// The cards as ai-scrum writes them (its `asks/README.md`): the fixed headings are English,
+// the text is the project's.
+const DECIDE_CARD = [
+  '---',
+  'id: A007',
+  'kind: decide',
+  'status: open',
+  'story: 266',
+  'sprint: none',
+  'holds: story 266 stays draft',
+  'assumed: none',
+  'created: 2026-12-07',
+  '---',
+  '',
+  '# Which run does the release wait for?',
+  '',
+  '## Context',
+  '',
+  'Story 266 lets a release wait for CI, and the requirement',
+  'does not say for which run of [the workflow](../ci.md).',
+  '',
+  '## Task',
+  '',
+  '1. **The run of the merge commit**: what `main` is at; one more run',
+  '   per release.',
+  '2. **The PR\'s last run:** no extra run; misses a merge that breaks.',
+  '3. **Either, by a setting**',
+  '',
+  '## Evidence',
+  '',
+  'none',
+  '',
+  '## Answer',
+  '',
+].join('\n')
+
+const LOOK_CARD = [
+  '---',
+  'id: A012',
+  'kind: look',
+  'status: answered',
+  'story: 001',
+  'sprint: S36',
+  'holds: nothing',
+  'assumed: none',
+  'created: 2026-12-06',
+  '---',
+  '',
+  '# The settings dialog in the dark theme',
+  '',
+  '## Context',
+  '',
+  'AC3 of story 001 is about contrast, which no test judges.',
+  '',
+  '## Task',
+  '',
+  '1. Start the app with `npm run dev`',
+  '2. Open *Settings*, switch to the dark theme',
+  '',
+  'Expect: every label is readable,',
+  'and the Save button is not grey on grey.',
+  '',
+  '## Evidence',
+  '',
+  '- `docs/sprints/S36/evidence/settings-dark.png`',
+  '- [the log](docs/sprints/S36/evidence/dev.log)',
+  '',
+  '## Answer',
+  '',
+  'Done',
+  'The Save button is fine, but the hint under',
+  'the first field is too pale.',
+].join('\r\n')
+
+test('the scanner reads the cards: options, steps, the answer, and the story title from done/', async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nasks-path: docs/cards/ <!-- the cards -->`,
+    '/proj/docs/cards/A007-release-run.md': DECIDE_CARD,
+    '/proj/docs/cards/A012-settings-dark.md': LOOK_CARD,
+    // Closed by a command that did not get to move it: no card any more.
+    '/proj/docs/cards/A003-stale.md': '---\nid: A003\nkind: do\nstatus: closed\n---\n\n# Push dev\n',
+    '/proj/docs/requirements/done/001-a.md': '---\nid: 001\ntitle: Settings dialog\nstatus: done\n---\n',
+  }
+  const dirs: Record<string, { name: string; isDir: boolean }[]> = {
+    ...DIRS,
+    '/proj/docs/cards': [
+      { name: 'A012-settings-dark.md', isDir: false },
+      { name: 'A007-release-run.md', isDir: false },
+      { name: 'A003-stale.md', isDir: false },
+      { name: 'README.md', isDir: false },
+      { name: 'done', isDir: true },
+    ],
+    '/proj/docs/cards/done': [
+      { name: 'A001-merge-s35.md', isDir: false },
+      { name: 'A002-push.md', isDir: false },
+      { name: '.gitkeep', isDir: false },
+    ],
+  }
+  const r: Reader = { configDir: '/home/.claude', read: async p => files[p] ?? null, list: async p => dirs[p] ?? [] }
+  const snap = await scan(r, '/proj', 0)
+
+  expect(snap.cards.map(c => `${c.id} ${c.kind} ${c.status}`)).toEqual(['A007 decide open', 'A012 look answered'])
+  expect(snap.closedCards).toBe(3)
+  expect(openCards(snap).map(c => c.id)).toEqual(['A007'])
+
+  const [decide, look] = snap.cards
+  expect(decide).toEqual({
+    id: 'A007',
+    path: 'docs/cards/A007-release-run.md',
+    kind: 'decide',
+    status: 'open',
+    title: 'Which run does the release wait for?',
+    story: '266',
+    storyTitle: 'Release waits for a green CI run',
+    sprint: null,
+    holds: 'story 266 stays draft',
+    assumed: null,
+    created: '2026-12-07',
+    // Inline markdown stays, a hard-wrapped line is joined.
+    context: ['Story 266 lets a release wait for CI, and the requirement does not say for which run of [the workflow](../ci.md).'],
+    options: [
+      { number: 1, label: 'The run of the merge commit', text: 'what `main` is at; one more run per release.' },
+      { number: 2, label: "The PR's last run", text: 'no extra run; misses a merge that breaks.' },
+      { number: 3, label: 'Either, by a setting', text: '' },
+    ],
+    steps: [],
+    expect: null,
+    evidence: [],
+    answer: null,
+  })
+  expect(look).toEqual({
+    id: 'A012',
+    path: 'docs/cards/A012-settings-dark.md',
+    kind: 'look',
+    status: 'answered',
+    title: 'The settings dialog in the dark theme',
+    story: '001',
+    // The story is done: its title comes from done/.
+    storyTitle: 'Settings dialog',
+    sprint: 'S36',
+    holds: null,
+    assumed: null,
+    created: '2026-12-06',
+    context: ['AC3 of story 001 is about contrast, which no test judges.'],
+    options: [],
+    steps: ['Start the app with `npm run dev`', 'Open *Settings*, switch to the dark theme'],
+    expect: 'every label is readable, and the Save button is not grey on grey.',
+    evidence: ['docs/sprints/S36/evidence/settings-dark.png', 'docs/sprints/S36/evidence/dev.log'],
+    answer: { option: null, isDone: true, note: ['The Save button is fine, but the hint under the first field is too pale.'] },
+  })
+})
+
+test('a card: the option the work went on with, an older shape, and a card without frontmatter values', () => {
+  // Work went on with option 2; the answer picks another one, with a note.
+  const assumed = parseCard(
+    'docs/asks/A020-retention.md',
+    DECIDE_CARD.replace('holds: story 266 stays draft', 'holds: nothing')
+      .replace('assumed: none', 'assumed: 2')
+      .replace('status: open', 'status: answered')
+      .concat('3. Either, by a setting\n\nDefault: the merge commit.\nName the setting `release-wait`.\n'),
+  )
+  expect(assumed?.holds).toBeNull()
+  expect(assumed?.assumed).toBe(2)
+  expect(assumed?.answer).toEqual({
+    option: 3,
+    isDone: false,
+    note: ['Default: the merge commit. Name the setting `release-wait`.'],
+  })
+
+  // A card from before the fixed shape: no bold label, `(recommended)`, the expectation as a step.
+  const old = (kind: string, task: string[]) =>
+    parseCard('docs/asks/A001-x.md', ['---', `kind: ${kind}`, '---', '', '# T', '', '## Task', '', ...task, ''].join('\n'))
+  expect(old('decide', ['1. CSV only (recommended): covers the users.', '2. JSON only.'])?.options).toEqual([
+    { number: 1, label: 'CSV only', text: 'covers the users.' },
+    { number: 2, label: 'JSON only.', text: '' },
+  ])
+  const steps = old('do', ['1. In `engine/`: `git push`', '2. Expect: the deploy runs through.'])
+  expect(steps?.steps).toEqual(['In `engine/`: `git push`'])
+  expect(steps?.expect).toBe('the deploy runs through.')
+  // The id is the file's, the status open, and nothing is held or assumed.
+  expect(steps).toMatchObject({ id: 'A001', status: 'open', story: null, sprint: null, holds: null, assumed: null, answer: null })
+  // An unknown kind is something to do; a closed card is none.
+  expect(old('ask', [])?.kind).toBe('do')
+  expect(parseCard('docs/asks/A002-y.md', '---\nstatus: closed\n---\n')).toBeNull()
+})
+
+test('an answer: an option by its number, Done, or free text', () => {
+  expect(parseAnswer(['', '<!-- yours -->', ''], 3)).toBeNull()
+  expect(parseAnswer(['', '2. JSON only', ''], 3)).toEqual({ option: 2, isDone: false, note: [] })
+  expect(parseAnswer(['2'], 3)).toEqual({ option: 2, isDone: false, note: [] })
+  expect(parseAnswer(['Done.'], 0)).toEqual({ option: null, isDone: true, note: [] })
+  expect(parseAnswer(['done, but the tag is missing', '', '- add it', '- push again'], 0)).toEqual({
+    option: null,
+    isDone: true,
+    note: ['but the tag is missing', '- add it', '- push again'],
+  })
+  // No such option, or a `do` card: free text, the first line included.
+  expect(parseAnswer(['4. something else'], 3)).toEqual({ option: null, isDone: false, note: ['4. something else'] })
+  // A sentence that only starts like a choice is none.
+  expect(parseAnswer(['2 things are missing'], 3)?.option).toBeNull()
+  expect(parseAnswer(['Done is not possible here'], 0)?.isDone).toBe(false)
+  expect(parseAnswer(['Neither: wait for', 'the partner.'], 3)).toEqual({
+    option: null,
+    isDone: false,
+    note: ['Neither: wait for the partner.'],
+  })
+})
+
+test('an answer is written into the card: the status, the lines under Answer, and nothing else', () => {
+  const card = parseCard('docs/asks/A007-release-run.md', DECIDE_CARD)
+  expect(card).not.toBeNull()
+  if (card === null) return
+
+  // The lines are what parseAnswer reads back; a note line cannot open a heading.
+  expect(cardAnswerLines(card, { option: 2, note: ' ## but only on main \n\nand say so in the log ' })).toEqual([
+    "2. The PR's last run",
+    'but only on main',
+    'and say so in the log',
+  ])
+  expect(cardAnswerLines(card, { isDone: true })).toEqual(['Done'])
+  expect(cardAnswerLines(card, { text: 'Neither.\nWait for the partner.' })).toEqual(['Neither.', 'Wait for the partner.'])
+  expect(cardAnswerLines(card, { option: 9 })).toEqual([])
+  expect(cardAnswerLines(card, { text: '  ' })).toEqual([])
+
+  const answered = withCardAnswer(DECIDE_CARD, cardAnswerLines(card, { option: 2, note: 'only on main' }))
+  expect(answered).toBe(
+    DECIDE_CARD.replace('status: open', 'status: answered').replace(
+      '## Answer\n',
+      "## Answer\n\n2. The PR's last run\nonly on main\n",
+    ),
+  )
+  expect(parseCard('docs/asks/A007-release-run.md', answered ?? '')).toMatchObject({
+    status: 'answered',
+    answer: { option: 2, isDone: false, note: ['only on main'] },
+  })
+  // Taken back: the card as it was.
+  expect(withoutCardAnswer(answered ?? '')).toBe(DECIDE_CARD)
+  expect(withCardAnswer(DECIDE_CARD, [])).toBeNull()
+
+  // CRLF stays CRLF, a comment on the status line stays, and an answer already there is replaced.
+  expect(withCardAnswer(LOOK_CARD.replace('status: answered', 'status: open # open | answered | closed'), ['Done'])).toBe(
+    LOOK_CARD.replace('status: answered', 'status: answered # open | answered | closed').replace(
+      /## Answer[\s\S]*$/,
+      '## Answer\r\n\r\nDone\r\n',
+    ),
+  )
+  // A section after Answer stays where it is; a card without the heading gets one.
+  expect(withCardAnswer('---\nid: A1\nstatus: open\n---\n\n# T\n\n## Answer\n\n## Log\n\nx\n', ['Done'])).toBe(
+    '---\nid: A1\nstatus: answered\n---\n\n# T\n\n## Answer\n\nDone\n\n## Log\n\nx\n',
+  )
+  expect(withCardAnswer('---\nid: A1\n---\n\n# T', ['Done'])).toBe(
+    '---\nid: A1\nstatus: answered\n---\n\n# T\n\n## Answer\n\nDone\n',
+  )
+  // No frontmatter: no card.
+  expect(withCardAnswer('# T\n\n## Answer\n', ['Done'])).toBeNull()
 })

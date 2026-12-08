@@ -27,7 +27,7 @@ npm run cli -- --watch # keep printing status changes
 npm run dev            # run the tray app with hot reload
 npm run package        # build release\ScrumControl-Setup-<version>.exe (+ .blockmap, latest.yml)
 
-npm test               # vitest with fixtures, including the N2 read-only check
+npm test               # vitest with fixtures, including the N2 read-only check and the one-write rule
 npm run test:perf      # non-blocking perf lane: the N4/N5 budgets
 npm run typecheck      # tsc for the Node side and the renderer
 npm run icons          # rebuild assets/icons from the SVG masters in assets/icon-src
@@ -37,6 +37,7 @@ Useful flags when starting the app from a terminal:
 
 ```powershell
 ScrumControl.exe --show            # open the main window immediately
+ScrumControl.exe --show inbox      # ...on the Inbox tab
 ScrumControl.exe --show history    # ...on the History tab
 ScrumControl.exe --show popover    # open the tray popover
 ```

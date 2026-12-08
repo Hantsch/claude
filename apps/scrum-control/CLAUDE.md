@@ -1,7 +1,7 @@
 # scrum-control — project rules
 
-Windows tray app: an overview of ai-scrum sprints and Claude Code sessions across projects. A fork
-of claude-control 1.1.1. The spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution
+Windows tray app: an overview of ai-scrum sprints and Claude Code sessions across projects, and
+the inbox for the cards that wait on the user. A fork of claude-control 1.1.1. The spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution
 flow are in [CONTRIBUTING.md](CONTRIBUTING.md). Run every command from `apps/scrum-control`.
 
 ## Test lanes
@@ -24,11 +24,18 @@ possible, record it as a story or follow-up and name it in the commit message.
 
 ## Rules
 
-- **One scrum parser.** The ai-scrum file formats are parsed by
+- **One scrum parser.** The ai-scrum file formats are known by
   `plugins/scrum-cockpit/hooks/scan.ts` in this repository, imported by relative path. There is
-  exactly one copy; never fork it into the app. A change that must be made there is type-level
-  only, and the mod's own tests (`claude plugin test plugins/scrum-cockpit`) must still pass.
-- **Read-only.** The app never writes into a project or into Claude Code's state.
+  exactly one copy; never fork it into the app, and never teach the app a format a second time.
+  What the app needs from a format - to read it, or to write a card's answer - is added there as
+  a pure function with a test in the mod's suite, and the mod's own tests
+  (`claude plugin test plugins/scrum-cockpit`) must still pass.
+- **One write.** The app writes one thing into a project: the answer of a card - `status:` and
+  the lines under `## Answer` of a file in the project's cards folder (CONCEPT §11). Only
+  `src/main/cards.ts` does it, for a card named by project and id, after reading the file again.
+  The app never edits code, stories or any other project file, never runs a workflow step or a
+  git command, and never writes into Claude Code's state. `core/` opens no file for writing.
+  `test/unit/boundaries.test.ts` pins all of it; a second writer has to be argued for there.
 - **Identity.** Nothing the app writes may collide with claude-control (data dir, AppUserModelId,
   toast scheme, autostart entry, update stage) — see CONCEPT §1. Fixture paths that merely
   contain `claude-control` as a folder name are test data, not identity.
