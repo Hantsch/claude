@@ -1,7 +1,8 @@
 # Scrum Control — concept
 
 A Windows tray app that answers one question across every project you have open:
-**is a sprint running, where does it stand, and does any project or session need me?**
+**is a sprint running, where does it stand, and does any project or session need me?** And it is
+where you answer what a project asks of you: the inbox for ai-scrum's cards (§11).
 
 It is a fork of [claude-control](https://github.com/Hantsch/claude-control) 1.1.1 (copied
 2026-11-17). claude-control stays a standalone, generic session monitor; Scrum Control is the
@@ -91,11 +92,14 @@ hidden: the list is what is open.
 - **One parser.** The ai-scrum file formats are parsed by
   `plugins/scrum-cockpit/hooks/scan.ts` in this repository, imported by relative path — there is
   exactly one copy of that parser. The app supplies a Node-fs `Reader`; `configDir` is the
-  Windows root. If scan.ts must change to compile here, the change is type-level only and the
-  mod's own tests (`claude plugin test plugins/scrum-cockpit`) must still pass.
-- **Read-only.** The app never writes into a project.
-- **Refresh.** On start; on a debounced (500 ms) change under the project's `.claude/` profile
-  or sprints path (Windows-side projects; WSL-only paths are polled); every 15 s while that
+  Windows root. What the app needs from a format - to read it, or to write a card's answer
+  (§11) - is added to scan.ts as a pure function with a test in the mod's suite, never built a
+  second time in the app; the mod's own tests (`claude plugin test plugins/scrum-cockpit`) must
+  still pass.
+- **Read-only, with one exception.** The scan reads. The one thing the app writes into a project
+  is the answer of a card (§11).
+- **Refresh.** On start; on a debounced (500 ms) change under the project's `.claude/` profile,
+  sprints path or cards folder (Windows-side projects; WSL-only paths are polled); every 15 s while that
   project's sprint, release check or a session in it runs; else every 60 s.
 - **Summary** (`ProjectScrumSummary`, the one shape main and renderer share):
   - ai-scrum version in the project, current milestone, phase name and milestones done/total;
@@ -105,6 +109,7 @@ hidden: the list is what is open.
   - `releasing` sprint and release state/verdict (`yes | NO | UNVERIFIED | not tracked`);
   - next planned sprint; tech debt count/limit (`isDebtDue`); architect count/every
     (`isArchitectDue`); backlog open / ready / unplanned; update hints (`updateHints`);
+  - the cards outside `done/`, open and answered, and the count of closed ones (§11);
   - **attention** flags: `stalled` (sprint in progress, trail silent ≥ 15 min, no session of
     the project `working`), `blocked` (focus story stage `blocked`), `releaseNo` (verdict NO),
     `releaseMissed` (record has a missed verdict).
@@ -155,8 +160,10 @@ mapping changes.
 
 ## 7. Main window
 
-Tabs: **Projects** (new, first), Sessions, History, Settings.
+Tabs: **Inbox** (first), **Projects** (the one the window opens on), Sessions, History, Settings.
 
+- **Inbox:** the cards that wait on you, across the shown projects (§11). Its count stands on
+  the tab, and the cards that hold work next to it in amber, from every tab.
 - **Projects:** one card per scrum project — the cockpit's idle rows (Stage, Phase, Release,
   Tech debt with bar, Architect with bar, Backlog, Next) and, while a sprint runs, the phase
   stepper (Clarify → Refine → Build → Gate → Review → Release), the stories as chips (✓ done,
@@ -213,6 +220,63 @@ The first scan after app start establishes the baseline and announces nothing.
 ## 10. Not in scope
 
 - Running commands, approving permissions, starting or stopping sessions or sprints.
-- Writing into any project or into Claude Code's state.
+- Writing into a project beyond a card's answer (§11), or into Claude Code's state.
 - Network beyond the two opt-in features (self-update, exact context windows).
 - Stopped WSL distros, remote (SSH/container) roots.
+
+## 11. Inbox — the cards that wait on you
+
+ai-scrum writes everything that waits on the user as a **card**: one small file in the project's
+cards folder (the profile's `asks-path`, `docs/asks` without the key), of kind `decide`, `do` or
+`look`, with the fixed sections Context, Task, Evidence and Answer. The format is ai-scrum's
+(`asks/README.md` in the project). The inbox shows the cards of every shown project (§3) in one
+list and lets you answer them; this is where the app is more than an overview.
+
+```
+┌ Inbox 4  ⚠ 1 holds work   Projects  Sessions  History  Settings ────────────────┐
+│ Open 4  Later 0  Answered 1     │ DECIDE  Hantsch-MMO · story 118 · S03 · 2d  A031 │
+│ All Decide Do Look  ⚠ Holds only│ ⚠ HOLDS WORK  story 118 stays blocked            │
+│ ⚠ HOLDS WORK · 1                │ Who owns the inventory: the server or the client?│
+│ ▌DECIDE Who owns the inventory… │ Context  Story 118 adds trading between players… │
+│ WORK GOES ON · 3                │ Task     1 The server owns it      RECOMMENDED ⏎ │
+│  DO     Add the staging databa… │          2 The client owns it, the server checks │
+│  DECIDE How long are price sna… │ Evidence none                                    │
+│  LOOK   Does the new minimap r… │ Answer   [Later] [Discuss] [note…        ] [Send]│
+│ An answer is written into the…  │ ↑↓ card  1–9 pick  ⏎ recommendation  N note      │
+└─────────────────────────────────┴──────────────────────────────────────────────────┘
+```
+
+- **Reading.** scan.ts reads the cards outside `done/` into the snapshot, and the summary
+  carries them (`cards`, `closedCards`). The cards folder is watched like the sprints path.
+- **Lists.** *Open*: the cards that hold work first (`holds:` is not `nothing`), then the
+  longest waiting. *Later*: the snoozed ones. *Answered*: until the next workflow command closes
+  the card and moves it to `done/`. Filters: project, kind, "holds work only".
+- **The card.** Kind, project, story with its title, sprint, age, id; what it holds; the title;
+  Context; Task - the options of a `decide` card, option 1 marked as the recommendation and the
+  option the work went on with (`assumed`) marked as such, or the numbered steps of a `do` or
+  `look` card as a checklist with the `Expect:` line under them; Evidence; Answer.
+- **Answering.** An option (a click, or its number; Enter takes the recommendation), `Done` for a
+  `do` or `look` card, each with an optional note, or free text. The app writes `status: answered`
+  and, under `## Answer`, `<n>. <label>` or `Done` in the first line and the note below it. Undo
+  sets `status: open` and empties `## Answer`. An open card whose file already has text under
+  Answer shows it, with "Mark as answered".
+- **The one write.** `src/main/cards.ts`, and nothing else, writes into a project. The window
+  names a card by project and id, never by a path. The file is read again right before the write:
+  a card that was answered, closed or moved in the meantime is refused, not overwritten. The path
+  must stay inside the project root and be named `A<NNN>….md`. The text transform is scan.ts's
+  (`withCardAnswer`, `withoutCardAnswer`), which keeps every other byte of the file. Nothing else
+  is written: no story, no other file, no commit, no git command. The next workflow command reads
+  the answer, acts on it and closes the card.
+- **Later** hides a card until the next local midnight. It is the app's own state
+  (`inbox.json` in its data dir) and never reaches the project.
+- **Discuss** brings the project's VS Code window forward (§3) and leaves one line that names
+  the card in the clipboard, to paste into its session. The app cannot type into a session.
+- **Evidence.** A screenshot inside the project (png, jpg, gif, webp, up to 8 MB) is shown as a
+  thumbnail and opens larger inside the window; any other file the card names opens with its
+  default app. A path that leaves the project root is not read.
+- **Keys.** ↑ ↓ (or J K) move between cards, 1–9 pick an option or tick a step, Enter takes the
+  recommendation or says Done, N focuses the note, L is Later, D is Discuss, E opens the
+  evidence, Z takes the last answer or snooze back.
+- **Not in this cut.** Cards of projects that are not shown (no open window and no live
+  session); whether a card is committed; a toast for a new card; the tray and its popover, which
+  show sprints and sessions as before.

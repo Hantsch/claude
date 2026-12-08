@@ -1,7 +1,8 @@
 /**
  * IPC handlers (§3). The renderer asks; main answers with finished view models. Nothing
  * here accepts a path or a command from the renderer that would let it read arbitrary
- * files — `revealPath` is restricted to paths the renderer was given in the first place.
+ * files — `revealPath` is restricted to paths the renderer was given in the first place, and a
+ * card is named by its project and its id, never by a path (CONCEPT §11).
  */
 
 import { BrowserWindow, app, clipboard, ipcMain, shell } from 'electron';
@@ -11,13 +12,18 @@ import type { ControlEngine } from '../core/engine.ts';
 import type { HostRoot } from '../core/hosts/roots.ts';
 import type { ProjectsService } from '../core/projects/service.ts';
 import type { HistoryQuery, SessionId } from '../core/model/types.ts';
+import { answerCard, evidenceFile, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
+import { inboxKey, type InboxStore } from './inboxStore.ts';
 import {
   IPC,
   type AppState,
+  type CardActionResult,
   type DiagnosticsInfo,
   type FocusResult,
   type HostRootInfo,
+  type InboxLater,
   type ProjectActionResult,
+  type ScrumCard,
 } from '../shared/ipc.ts';
 import type { WindowFocuser } from './focus/focuser.ts';
 import type { SettingsStore } from './settings.ts';
@@ -45,6 +51,8 @@ export interface IpcDeps {
   /** The Claude state roots in use right now, Windows first. */
   hostRoots: () => HostRoot[];
   focusProject: (key: string) => Promise<FocusResult>;
+  /** The cards snoozed with "Later". */
+  inbox: InboxStore;
 }
 
 export function registerIpc(deps: IpcDeps): void {
@@ -89,6 +97,82 @@ export function registerIpc(deps: IpcDeps): void {
     if (!project) return { ok: false, message: 'That project is no longer shown.' };
     const failure = await shell.openPath(project.path);
     return failure === '' ? { ok: true, message: `Opened ${project.path}` } : { ok: false, message: failure };
+  });
+
+  // --- Cards (CONCEPT §11). A card is found in our own project list by project key and card
+  // id; the renderer never supplies a path. ---
+
+  const cardOf = (key: unknown, id: unknown): { target: CardTarget; card: ScrumCard; projectKey: string } | null => {
+    const project = typeof key === 'string' ? deps.projects.getProject(key) : undefined;
+    const card = project?.scrum?.cards.find((candidate) => candidate.id === id);
+    if (project === undefined || card === undefined) return null;
+    return { target: { projectPath: project.path, cardPath: card.path, cardId: card.id }, card, projectKey: project.key };
+  };
+  const noCard: CardActionResult = { ok: false, message: 'That card is no longer shown.' };
+
+  ipcMain.handle(IPC.answerCard, async (_event, key: unknown, id: unknown, raw: unknown): Promise<CardActionResult> => {
+    const found = cardOf(key, id);
+    const reply = toReply(raw);
+    if (found === null) return noCard;
+    if (reply === null) return { ok: false, message: 'Nothing to write: the answer is empty or too long.' };
+    const result = await answerCard(found.target, reply);
+    // Re-read at once, also after a refusal: the card on screen was stale then.
+    await deps.projects.refreshProject(found.target.projectPath);
+    return result;
+  });
+
+  ipcMain.handle(IPC.reopenCard, async (_event, key: unknown, id: unknown): Promise<CardActionResult> => {
+    const found = cardOf(key, id);
+    if (found === null) return noCard;
+    const result = await reopenCard(found.target);
+    await deps.projects.refreshProject(found.target.projectPath);
+    return result;
+  });
+
+  // The app cannot type into a session: it brings the window forward and leaves the line that
+  // names the card in the clipboard, to paste into the session.
+  ipcMain.handle(IPC.discussCard, async (_event, key: unknown, id: unknown): Promise<CardActionResult> => {
+    const found = cardOf(key, id);
+    if (found === null) return noCard;
+    const line = `Let us discuss card ${found.card.id} (${found.card.path}): ${found.card.title}`;
+    clipboard.writeText(line);
+    const focus = await deps.focusProject(found.projectKey);
+    return {
+      ok: focus.ok,
+      message: focus.ok
+        ? `Window brought forward. Paste into its session: ${line}`
+        : `${focus.message} The line is in the clipboard: ${line}`,
+    };
+  });
+
+  ipcMain.handle(IPC.getInboxLater, (): InboxLater => deps.inbox.get(Date.now()));
+
+  ipcMain.handle(IPC.setCardLater, (_event, key: unknown, id: unknown, isLater: unknown): InboxLater => {
+    const found = cardOf(key, id);
+    if (found === null) return deps.inbox.get(Date.now());
+    const later = deps.inbox.set(inboxKey(found.projectKey, found.card.id), isLater === true, Date.now());
+    broadcast(IPC.inboxLaterChanged, later);
+    return later;
+  });
+
+  // Evidence is named by its place in the card's own list, so only a file the card names is read.
+  const evidenceOf = (key: unknown, id: unknown, index: unknown): { root: string; path: string } | null => {
+    const found = cardOf(key, id);
+    const path = typeof index === 'number' ? found?.card.evidence[index] : undefined;
+    return found === null || path === undefined ? null : { root: found.target.projectPath, path };
+  };
+
+  ipcMain.handle(IPC.getCardEvidence, async (_event, key: unknown, id: unknown, index: unknown): Promise<string | null> => {
+    const evidence = evidenceOf(key, id, index);
+    return evidence === null ? null : readEvidenceImage(evidence.root, evidence.path);
+  });
+
+  ipcMain.handle(IPC.openCardEvidence, async (_event, key: unknown, id: unknown, index: unknown): Promise<CardActionResult> => {
+    const evidence = evidenceOf(key, id, index);
+    const file = evidence === null ? null : evidenceFile(evidence.root, evidence.path);
+    if (evidence === null || file === null) return { ok: false, message: 'That file is not inside the project.' };
+    const failure = await shell.openPath(file);
+    return failure === '' ? { ok: true, message: `Opened ${evidence.path}` } : { ok: false, message: `${evidence.path}: ${failure}` };
   });
 
   ipcMain.handle(IPC.getHostRoots, (): HostRootInfo[] =>

@@ -1,7 +1,8 @@
 /**
- * The Projects tab is the main window's first and default one. vitest runs without a render
- * harness here, so this pins the wiring by source, the way `showInMainWindow.test.ts` does:
- * the main-process side (`MainTab`, the default, `--show projects`) and the renderer side.
+ * The Inbox tab is the main window's first one, the Projects tab the one it opens on. vitest
+ * runs without a render harness here, so this pins the wiring by source, the way
+ * `showInMainWindow.test.ts` does: the main-process side (`MainTab`, the default,
+ * `--show projects`) and the renderer side.
  */
 
 import { readFileSync } from 'node:fs';
@@ -16,21 +17,31 @@ function source(relative: string): string {
 
 describe('Projects tab wiring', () => {
   it('the main process knows the tab and opens it by default', () => {
-    expect(source('main/windows.ts')).toContain("export type MainTab = 'projects' | 'sessions' | 'history' | 'settings'");
+    expect(source('main/windows.ts')).toContain("export type MainTab = 'inbox' | 'projects' | 'sessions' | 'history' | 'settings'");
     expect(source('main/windows.ts')).toContain("openMain(tab: MainTab = 'projects'");
   });
 
   it('--show accepts every tab and falls back to Projects', () => {
     const index = source('main/index.ts');
-    expect(index).toContain("['projects', 'sessions', 'history', 'settings', 'popover']");
+    expect(index).toContain("['inbox', 'projects', 'sessions', 'history', 'settings', 'popover']");
     expect(index).not.toMatch(/return 'sessions';/);
   });
 
-  it('the renderer lists Projects first, lands on it by default and renders ProjectsView', () => {
+  it('the renderer lists Inbox first, lands on Projects by default and renders both views', () => {
     const app = source('renderer/App.tsx');
-    expect(app).toContain("const TABS: readonly MainTab[] = ['projects', 'sessions', 'history', 'settings']");
+    expect(app).toContain("const TABS: readonly MainTab[] = ['inbox', 'projects', 'sessions', 'history', 'settings']");
     expect(app).toContain("?? 'projects'");
     expect(app).toContain('<ProjectsView />');
+    expect(app).toContain('<InboxView');
+  });
+
+  it('the inbox counts stand in the tab bar on every tab', () => {
+    const app = source('renderer/App.tsx');
+    // Outside the `tab === 'inbox'` branch: the open count and the cards that hold work.
+    expect(app).toContain('ib-count');
+    expect(app).toContain('ib-holdcount');
+    expect(app).toContain('api.getInboxLater()');
+    expect(app).toContain('api.onInboxLaterChanged');
   });
 
   it('the view asks once on mount and then follows the push', () => {

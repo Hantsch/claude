@@ -356,3 +356,37 @@ Decisions:
   whose toggle is on are marked announced.
 - **Settings.** `scrumNotifications` merges kind by kind over the defaults. A `projects` key in an older
   settings file is dropped.
+
+## 8. Inbox
+
+How CONCEPT §11 is built.
+
+| Part | Code |
+|---|---|
+| The card format: reading, and the text of an answer | `plugins/scrum-cockpit/hooks/scan.ts` - `parseCard`, `parseAnswer`, `cardAnswerLines`, `withCardAnswer`, `withoutCardAnswer`; reached through `src/core/scrum/parser.ts` |
+| Cards in the summary | `ScrumCard` in `src/core/scrum/types.ts` (the parser's `Card`, repeated for the renderer), copied in `summarize` |
+| Watching the cards folder | `ScrumMonitor.profilePaths` / `watchTargetsFor` in `src/core/scrum/monitor.ts` |
+| The one write into a project | `src/main/cards.ts` - `answerCard`, `reopenCard`; `toReply` checks what the window sent |
+| Evidence | `readEvidenceImage`, `evidenceFile` in `src/main/cards.ts` |
+| Later | `src/main/inboxStore.ts` (`inbox.json` in the data dir) |
+| IPC | `answerCard`, `reopenCard`, `discussCard`, `getInboxLater`, `setCardLater`, `getCardEvidence`, `openCardEvidence` in `src/shared/ipc.ts`, handled in `src/main/ipc.ts` |
+| Lists, order, filters, keys | `src/renderer/lib/inboxModel.ts` (pure) |
+| The tab | `src/renderer/components/InboxView.tsx`, `src/renderer/inbox.css`; counts in the tab bar in `App.tsx` |
+
+Decisions:
+
+- **N2 after the inbox.** "Read-only" was absolute; it now has one exception, pinned in
+  `test/unit/boundaries.test.ts`: the files outside `core/` that write to disk are listed by
+  name, `main/cards.ts` is the only one that writes into a project, and it holds exactly one
+  `writeFile`. `core/` still opens no file for writing, and Claude Code's data is still never
+  written (the fingerprint test in `pipeline.test.ts`).
+- **A plain write, not temp file plus rename.** A card is a few hundred bytes, and a temp file
+  next to it would be a stray file in the user's repository if the app died in between.
+- **Stale cards.** After every answer or undo, also a refused one, the project is re-read at
+  once (`ProjectsService.refreshProject`), so the window does not wait for the watcher.
+- **The cards ride with the projects.** The inbox has no channel of its own: `ProjectView.scrum`
+  carries the cards, the window derives the lists. The popover receives them too and ignores them.
+- **The preview repeats `cardAnswerLines`.** The renderer cannot import the parser, so
+  `replyLines` in `inboxModel.ts` builds the same lines; a test holds the two equal.
+- **The window opens on Projects**, as before. The Inbox tab is first in the bar, and its counts
+  are visible from every tab.

@@ -16,6 +16,7 @@ import {
 import type { Snapshot, Sprint } from './parser.ts';
 import type {
   ProjectScrumSummary,
+  ScrumCard,
   ScrumFocus,
   ScrumSprint,
   ScrumSprintPhase,
@@ -189,6 +190,18 @@ export function summarize(snap: Snapshot, ctx: SummarizeContext): ProjectScrumSu
       unplanned: unplannedStories(snap).length,
     },
     updateHints: updateHints(snap).map((h) => ({ plugin: h.plugin, text: h.text, command: h.command })),
+    // A copy: the summary crosses IPC and must not share arrays with the snapshot.
+    cards: snap.cards.map(
+      (card): ScrumCard => ({
+        ...card,
+        context: [...card.context],
+        options: card.options.map((option) => ({ ...option })),
+        steps: [...card.steps],
+        evidence: [...card.evidence],
+        answer: card.answer === null ? null : { ...card.answer, note: [...card.answer.note] },
+      }),
+    ),
+    closedCards: snap.closedCards,
     attention: {
       stalled,
       stalledMinutes: stalled ? Math.floor(silentMs / 60_000) : 0,
@@ -222,6 +235,8 @@ export function emptySummary(projectPath: string, readAt: number, error: string 
     architect: { since: 0, every: 0, due: false, lastReview: null },
     backlog: { open: 0, ready: 0, unplanned: 0 },
     updateHints: [],
+    cards: [],
+    closedCards: 0,
     attention: {
       stalled: false,
       stalledMinutes: 0,

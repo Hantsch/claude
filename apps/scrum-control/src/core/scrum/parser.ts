@@ -6,14 +6,18 @@
  */
 
 export {
+  cardAnswerLines,
   currentMilestone,
   isArchitectDue,
   isDebtDue,
   isDone,
+  parseCard,
   refineProgress,
   scan,
   unplannedStories,
   updateHints,
+  withCardAnswer,
+  withoutCardAnswer,
 } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
-export type { Reader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
-export type { Snapshot, Sprint, Story } from '../../../../../plugins/scrum-cockpit/types/index';
+export type { CardReply, Reader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
+export type { Card, Snapshot, Sprint, Story } from '../../../../../plugins/scrum-cockpit/types/index';

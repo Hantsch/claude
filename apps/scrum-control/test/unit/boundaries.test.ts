@@ -10,12 +10,14 @@
  *
  * Story 005 renegotiated N1 and N2 for exactly ONE file — the opt-in model-window source — and
  * that exception is paid for by its own rule further down this file, which pins what it may do.
+ * The inbox added the one write into a project, a card's answer; `main/cards.ts` is the only
+ * file that makes it, under a rule of its own below.
  * The opt-in self-update is the other network exception; it goes through `electron-updater`,
  * which only `main/updater.ts` may import, under a rule of its own below.
  */
 
 import { readFile, readdir } from 'node:fs/promises';
-import { extname, join, relative } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const SRC = new URL('../../src/', import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, '$1');
@@ -57,6 +59,13 @@ const NETWORK_MODULES =
  */
 const WINDOW_SOURCE = join('core', 'context', 'windowSource.ts');
 const NETWORK_FS_ALLOWLIST = [WINDOW_SOURCE];
+
+/** The only file that writes into a project: a card's answer (CONCEPT §11). */
+const CARDS = join('main', 'cards.ts');
+
+/** Every fs call that creates, changes or removes something. */
+const FS_WRITE =
+  /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|rm|rmSync|rmdir|unlink|unlinkSync|rename|renameSync|utimes|truncate|copyFile|copyFileSync|cp|chmod|chown|symlink|link)\s*\(/;
 
 /** The only file that may import `electron-updater` — the self-update's network exception. */
 const UPDATER = join('main', 'updater.ts');
@@ -146,6 +155,59 @@ describe('architecture boundaries', () => {
     expect(body).toMatch(/mkdirSync\(dirname\(this\.file\)/);
     // No other filesystem verb: no delete, no chmod, no second file.
     expect(body).not.toMatch(/\b(rm|rmdir|unlink|chmod|chown|symlink|copyFile|appendFileSync|createWriteStream)\s*\(/);
+  });
+
+  it('three files outside core/ write to disk, and only main/cards.ts writes into a project', async () => {
+    const writers: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      const rel = relative(SRC, file);
+      if (rel.startsWith(`core${sep}`)) continue;
+      if (FS_WRITE.test(await code(file))) writers.push(rel);
+    }
+    // The app's own data dir (settings, window geometry, the snoozed cards; the updater's
+    // version note) and the card answer. A fourth writer has to be argued for here.
+    expect(writers.sort()).toEqual([join('main', 'atomicJson.ts'), CARDS, UPDATER].sort());
+  });
+
+  it('main/cards.ts writes one card file inside the project, after re-reading it (CONCEPT §11)', async () => {
+    const body = await code(join(SRC, CARDS));
+
+    // 1. Exactly one write, to the file the target resolved to, and no other fs verb: nothing
+    //    is created, moved or deleted in a project.
+    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/await writeFile\(file, next, 'utf8'\)/);
+    expect(body.replace(/\bwriteFile\s*\(/g, '')).not.toMatch(FS_WRITE);
+
+    // 2. That file is a card inside the project root: named `A<NNN>….md`, and resolved through
+    //    the one function that refuses a path leaving the root.
+    expect(body).toMatch(/const file = cardFile\(target\);/);
+    expect(body).toMatch(/CARD_FILE\.test\(basename\(target\.cardPath\)\) \? insideProject\(target\.projectPath, target\.cardPath\) : null/);
+    expect(body).toMatch(/back\.startsWith\('\.\.'\)/);
+
+    // 3. It reads the file again before it writes, and the text comes from the parser's own
+    //    transform: the app does not know the card format a second time.
+    expect(body.indexOf('await readFile(file')).toBeGreaterThan(-1);
+    expect(body.indexOf('await readFile(file')).toBeLessThan(body.indexOf('await writeFile(file'));
+    expect(body).toMatch(/withCardAnswer\(text, lines\)/);
+    expect(body).toMatch(/withoutCardAnswer\(text\)/);
+
+    // 4. Plain Node: no Electron, no shell, no network, no Claude Code location.
+    expect(importsAny(`${ELECTRON}|node:child_process|child_process`, { subpaths: true }).test(body)).toBe(false);
+    expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
+    expect(INLINE_FETCH.test(body)).toBe(false);
+    expect(body).not.toMatch(/claudeDir|claudeHome|claudeRoot|\.claude\b/i);
+  });
+
+  it('the renderer names a card by project and id, never by a path', async () => {
+    const body = await code(join(SRC, 'main', 'ipc.ts'));
+    // Every card handler resolves through `cardOf`/`evidenceOf`, which read our own project list.
+    for (const channel of ['answerCard', 'reopenCard', 'discussCard', 'setCardLater']) {
+      expect(body).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const found = cardOf\\(key, id\\)`));
+    }
+    for (const channel of ['getCardEvidence', 'openCardEvidence']) {
+      expect(body).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const evidence = evidenceOf\\(key, id, index\\)`));
+    }
+    expect(body).toMatch(/deps\.projects\.getProject\(key\)/);
   });
 
   it('only main/updater.ts imports electron-updater, and it never downloads on its own', async () => {

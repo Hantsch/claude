@@ -35,7 +35,7 @@ const POPOVER_MAX_HEIGHT = 640;
 /** Margin kept between the popover and the edges of the work area. */
 const SCREEN_MARGIN = 8;
 
-export type MainTab = 'projects' | 'sessions' | 'history' | 'settings';
+export type MainTab = 'inbox' | 'projects' | 'sessions' | 'history' | 'settings';
 
 export interface WindowManagerOptions {
   /** Directory of the built renderer output, or the dev-server URL. */

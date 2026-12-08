@@ -22,6 +22,7 @@ import { applyAutostart, AUTOSTART_FLAG, healAutostartPath } from './autostart.t
 import { WindowFocuser } from './focus/focuser.ts';
 import { createWindowLister } from './focus/windowList.ts';
 import { createWindowProbe } from './focus/windowProbe.ts';
+import { InboxStore } from './inboxStore.ts';
 import { broadcast, registerIpc } from './ipc.ts';
 import { APP_USER_MODEL_ID } from './icon-assets.ts';
 import { Notifier } from './notifier.ts';
@@ -206,6 +207,7 @@ async function bootstrap(): Promise<void> {
     projects,
     hostRoots,
     focusProject,
+    inbox: new InboxStore(app.getPath('userData')),
   });
 
   // Opt-in exact-context-window refresh (story 005, D6). `refresh()` is a no-op while the
@@ -263,7 +265,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  // `--show [projects|sessions|history|settings|popover]` opens a surface straight away. Useful when
+  // `--show [inbox|projects|sessions|history|settings|popover]` opens a surface straight away. Useful when
   // starting the app from a terminal to check a change; the normal start is tray-only (§8).
   const show = surfaceToShow(process.argv, process.env.CC_SHOW_WINDOW ?? null);
   if (show === 'popover') {
@@ -399,7 +401,7 @@ export function surfaceToShow(
   argv: readonly string[],
   envValue: string | null,
 ): MainTab | 'popover' | null {
-  const surfaces = ['projects', 'sessions', 'history', 'settings', 'popover'] as const;
+  const surfaces = ['inbox', 'projects', 'sessions', 'history', 'settings', 'popover'] as const;
   const fromEnv = envValue?.trim().toLowerCase();
   if (fromEnv === '1' || fromEnv === 'true') return 'projects';
   if (fromEnv && (surfaces as readonly string[]).includes(fromEnv)) {

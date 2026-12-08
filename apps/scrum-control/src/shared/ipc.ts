@@ -11,7 +11,7 @@
 import type { AppSettings } from '../core/model/settings.ts';
 import type { SessionStatus, TrayState } from '../core/model/status.ts';
 import type { ProjectSection, ProjectView, TrayProjectsState, TrayTile } from '../core/projects/types.ts';
-import type { ProjectScrumSummary, ScrumNotificationToggles } from '../core/scrum/types.ts';
+import type { ProjectScrumSummary, ScrumCard, ScrumNotificationToggles } from '../core/scrum/types.ts';
 import type { ProjectGroup } from '../core/state/aggregate.ts';
 import type {
   ContextPressure,
@@ -42,6 +42,7 @@ export type {
   ProjectScrumSummary,
   ProjectSection,
   ProjectView,
+  ScrumCard,
   ScrumNotificationToggles,
   SessionDetail,
   SessionId,
@@ -100,7 +101,7 @@ export interface FocusResult {
  * window may still be opening when the request is made, and a second message would race it.
  */
 export interface NavigateTarget {
-  tab: 'projects' | 'sessions' | 'history' | 'settings';
+  tab: 'inbox' | 'projects' | 'sessions' | 'history' | 'settings';
   /** Session to select on arrival; `null` leaves the current selection alone. */
   sessionId: SessionId | null;
 }
@@ -179,6 +180,24 @@ export interface HostRootInfo {
   claudeDir: string;
 }
 
+/**
+ * An answer to a card (CONCEPT §11): an option of a `decide` card, `Done` for a `do` or `look`
+ * card, each with an optional note, or free text. Mirrors the parser's `CardReply`
+ * (`plugins/scrum-cockpit/hooks/scan.ts`), which the renderer's TS project cannot reference;
+ * main checks what arrives (`toReply`) before it reaches the parser.
+ */
+export type CardReply = { option: number; note?: string } | { isDone: true; note?: string } | { text: string };
+
+/** What answering, reopening or discussing a card reports back. */
+export interface CardActionResult {
+  ok: boolean;
+  /** Human-readable outcome, shown verbatim. */
+  message: string;
+}
+
+/** The cards snoozed with "Later": `<projectKey>#<cardId>` to the time the snooze ends (ms). */
+export type InboxLater = Record<string, number>;
+
 /** What `openProjectFolder` reports back. */
 export interface ProjectActionResult {
   ok: boolean;
@@ -238,6 +257,13 @@ export const IPC = {
   focusProject: 'cc:focus-project',
   openProjectFolder: 'cc:open-project-folder',
   getHostRoots: 'cc:get-host-roots',
+  answerCard: 'cc:answer-card',
+  reopenCard: 'cc:reopen-card',
+  discussCard: 'cc:discuss-card',
+  getInboxLater: 'cc:get-inbox-later',
+  setCardLater: 'cc:set-card-later',
+  getCardEvidence: 'cc:get-card-evidence',
+  openCardEvidence: 'cc:open-card-evidence',
 
   // main → renderer (send)
   stateChanged: 'cc:state-changed',
@@ -246,6 +272,7 @@ export const IPC = {
   shortcutStatusChanged: 'cc:shortcut-status',
   projectsChanged: 'cc:projects-changed',
   updateStatusChanged: 'cc:update-status',
+  inboxLaterChanged: 'cc:inbox-later-changed',
 } as const;
 
 /** Shape exposed on `window.claudeControl` by the preload script. */
@@ -276,7 +303,7 @@ export interface RendererApi {
   copyText(text: string): Promise<void>;
   revealPath(path: string): Promise<void>;
   /** `sessionId` selects that session in the Sessions tab once the window is up. */
-  openMainWindow(tab?: 'projects' | 'sessions' | 'history' | 'settings', sessionId?: SessionId): Promise<void>;
+  openMainWindow(tab?: 'inbox' | 'projects' | 'sessions' | 'history' | 'settings', sessionId?: SessionId): Promise<void>;
   openSessionDetail(id: SessionId): Promise<void>;
   closeDetailWindow(): Promise<void>;
   closePopover(): Promise<void>;
@@ -298,6 +325,23 @@ export interface RendererApi {
   openProjectFolder(key: string): Promise<ProjectActionResult>;
   /** The Claude state roots in use, Windows first - for Settings -> Diagnostics. */
   getHostRoots(): Promise<HostRootInfo[]>;
+  /**
+   * Answers a card: writes the reply under `## Answer` of the card's file and sets
+   * `status: answered`. The one write the app makes into a project (CONCEPT §11).
+   */
+  answerCard(projectKey: string, cardId: string, reply: CardReply): Promise<CardActionResult>;
+  /** Takes an answer back: `status: open`, `## Answer` empty again. */
+  reopenCard(projectKey: string, cardId: string): Promise<CardActionResult>;
+  /** Brings the project's VS Code window forward and copies a line that names the card. */
+  discussCard(projectKey: string, cardId: string): Promise<CardActionResult>;
+  /** The cards snoozed with "Later". Kept in the app, never written to a project. */
+  getInboxLater(): Promise<InboxLater>;
+  setCardLater(projectKey: string, cardId: string, isLater: boolean): Promise<InboxLater>;
+  /** A screenshot a card names as evidence, as a data URL; null when it is none or too large. */
+  getCardEvidence(projectKey: string, cardId: string, index: number): Promise<string | null>;
+  /** Opens an evidence file of a card with its default app. */
+  openCardEvidence(projectKey: string, cardId: string, index: number): Promise<CardActionResult>;
+  onInboxLaterChanged(listener: (later: InboxLater) => void): () => void;
   onProjectsChanged(listener: (projects: ProjectView[]) => void): () => void;
   onStateChanged(listener: (state: AppState) => void): () => void;
   onHistoryChanged(listener: (info: { count: number; done: boolean }) => void): () => void;

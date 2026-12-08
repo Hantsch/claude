@@ -8,8 +8,10 @@ import {
   IPC,
   type AppSettings,
   type AppState,
+  type CardActionResult,
   type HistoryQuery,
   type HostRootInfo,
+  type InboxLater,
   type ModelWindowStatus,
   type NavigateTarget,
   type ProjectActionResult,
@@ -67,6 +69,20 @@ const api: RendererApi & {
   focusProject: (key) => ipcRenderer.invoke(IPC.focusProject, key),
   openProjectFolder: (key) => ipcRenderer.invoke(IPC.openProjectFolder, key) as Promise<ProjectActionResult>,
   getHostRoots: () => ipcRenderer.invoke(IPC.getHostRoots) as Promise<HostRootInfo[]>,
+  answerCard: (projectKey, cardId, reply) =>
+    ipcRenderer.invoke(IPC.answerCard, projectKey, cardId, reply) as Promise<CardActionResult>,
+  reopenCard: (projectKey, cardId) =>
+    ipcRenderer.invoke(IPC.reopenCard, projectKey, cardId) as Promise<CardActionResult>,
+  discussCard: (projectKey, cardId) =>
+    ipcRenderer.invoke(IPC.discussCard, projectKey, cardId) as Promise<CardActionResult>,
+  getInboxLater: () => ipcRenderer.invoke(IPC.getInboxLater) as Promise<InboxLater>,
+  setCardLater: (projectKey, cardId, isLater) =>
+    ipcRenderer.invoke(IPC.setCardLater, projectKey, cardId, isLater) as Promise<InboxLater>,
+  getCardEvidence: (projectKey, cardId, index) =>
+    ipcRenderer.invoke(IPC.getCardEvidence, projectKey, cardId, index) as Promise<string | null>,
+  openCardEvidence: (projectKey, cardId, index) =>
+    ipcRenderer.invoke(IPC.openCardEvidence, projectKey, cardId, index) as Promise<CardActionResult>,
+  onInboxLaterChanged: (listener) => subscribe(IPC.inboxLaterChanged, listener as (payload: never) => void),
   onProjectsChanged: (listener) => subscribe(IPC.projectsChanged, listener as (payload: never) => void),
   onStateChanged: (listener) => subscribe(IPC.stateChanged, listener as (payload: never) => void),
   onHistoryChanged: (listener) => subscribe(IPC.historyChanged, listener as (payload: never) => void),

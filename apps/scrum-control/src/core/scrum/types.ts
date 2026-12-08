@@ -84,6 +84,60 @@ export interface ScrumAttention {
   releaseMissed: boolean;
 }
 
+// --- Cards (CONCEPT §11) ---
+
+export type ScrumCardKind = 'decide' | 'do' | 'look';
+
+/** One option of a `decide` card. Option 1 is the recommendation. */
+export interface ScrumCardOption {
+  /** Its place in the list, from 1: the number an answer names. */
+  number: number;
+  label: string;
+  /** The explanation after the label, '' when the option has none. */
+  text: string;
+}
+
+/** What stands under a card's `## Answer`. */
+export interface ScrumCardAnswer {
+  /** The option the first line names; null for `Done` and for free text. */
+  option: number | null;
+  /** The first line is `Done`. */
+  isDone: boolean;
+  /** The lines below the choice; for free text, every line. */
+  note: string[];
+}
+
+/**
+ * One card of the project's cards folder: something that waits on the user. The parser's `Card`
+ * (`plugins/scrum-cockpit/types/index.d.ts`), repeated here because this file is compiled for the
+ * renderer too; `summarize` assigns one to the other, so the two cannot drift apart unnoticed.
+ * The texts keep their inline markdown.
+ */
+export interface ScrumCard {
+  /** `A007`. Ids run per project. */
+  id: string;
+  /** The file, from the project root: `docs/asks/A007-export-format.md`. */
+  path: string;
+  kind: ScrumCardKind;
+  status: 'open' | 'answered';
+  title: string;
+  story: string | null;
+  storyTitle: string | null;
+  sprint: string | null;
+  /** What waits for the answer, as written; null when the work goes on. */
+  holds: string | null;
+  /** The option the work went on with; null when nothing was assumed. */
+  assumed: number | null;
+  created: string | null;
+  context: string[];
+  options: ScrumCardOption[];
+  steps: string[];
+  expect: string | null;
+  /** Paths to screenshots or logs, from the project root. */
+  evidence: string[];
+  answer: ScrumCardAnswer | null;
+}
+
 export interface ProjectScrumSummary {
   projectPath: string;
   /** The project has ai-scrum's profile, lock, roadmap or sprints. */
@@ -111,6 +165,10 @@ export interface ProjectScrumSummary {
   architect: { since: number; every: number; due: boolean; lastReview: string | null };
   backlog: { open: number; ready: number; unplanned: number };
   updateHints: ScrumUpdateHint[];
+  /** The cards outside `done/`, open and answered, by id. */
+  cards: ScrumCard[];
+  /** How many cards the project has closed. */
+  closedCards: number;
   attention: ScrumAttention;
   /** The one-line sprint text: `S14 Build 4/12 · 026 D4/5`, `no sprint · next S10 planned`, `no sprint`. */
   bandLine: string;
