@@ -3,39 +3,12 @@
  * world (§3).
  */
 
-import type { AppState, NavigateTarget, ProjectView, RendererApi } from '../shared/ipc.ts';
-
-export type MainTab = 'inbox' | 'projects' | 'sessions' | 'history' | 'settings';
-
-export interface FullApi extends RendererApi {
-  onNavigate(listener: (target: NavigateTarget) => void): () => void;
-  onDetailTarget(listener: (target: { sessionId: string }) => void): () => void;
-  setPopoverHeight(height: number): Promise<void>;
-  getPopoverPinned(): Promise<boolean>;
-  /** Returns the pin state that was actually applied. */
-  setPopoverPinned(pinned: boolean): Promise<boolean>;
-}
+import type { RendererApi } from '../shared/ipc.ts';
 
 declare global {
   interface Window {
-    claudeControl: FullApi;
+    claudeControl: RendererApi;
   }
 }
 
-export const api: FullApi = window.claudeControl;
-
-export const EMPTY_STATE: AppState = {
-  sessions: [],
-  traySessions: [],
-  groups: [],
-  trayState: 'none',
-  attention: 0,
-  projects: [],
-  at: 0,
-  indexingHistory: false,
-  historyCount: 0,
-  hidden: { count: 0, causes: [] },
-};
-
-/** What `getProjects()` yields before the first answer. */
-export const EMPTY_PROJECTS: ProjectView[] = [];
+export const api: RendererApi = window.claudeControl;

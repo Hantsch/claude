@@ -36,13 +36,3 @@ export function formatTokens(value: number): string {
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
   return String(value);
 }
-
-export function formatBytes(value: number): string {
-  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-  return `${value} B`;
-}
-
-export function formatMs(value: number): string {
-  return value >= 60_000 ? `${Math.round(value / 60_000)} min` : `${Math.round(value / 1_000)} s`;
-}

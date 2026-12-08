@@ -1,5 +1,5 @@
 /**
- * Global shortcut for popover toggle (§ui.globalShortcut). `''` means "disabled" — no
+ * Global shortcut that brings the window forward (§ui.globalShortcut). `''` means "disabled" — no
  * registration attempted, no error recorded. Registration can fail at the OS level (another
  * app already owns the accelerator), which `globalShortcut.register` reports either by
  * returning `false` or, rarely, by throwing — both are folded into the same failed status so

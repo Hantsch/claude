@@ -44,10 +44,8 @@ export default defineConfig({
       outDir: 'out/renderer',
       rollupOptions: {
         input: {
-          // Main window, tray popover and session detail window are three separate documents (§8).
+          // The main window is the only document (§8).
           index: resolve(import.meta.dirname, 'src/renderer/index.html'),
-          popover: resolve(import.meta.dirname, 'src/renderer/popover.html'),
-          detail: resolve(import.meta.dirname, 'src/renderer/detail.html'),
         },
       },
     },

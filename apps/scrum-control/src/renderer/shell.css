@@ -1,0 +1,313 @@
+/* The frame of the window: the rail on the left, the title bar and the current view on the right.
+   The window is frameless, so the rail and the title bar are the drag region and every button in
+   them opts out. The rail is dark in both colour schemes. */
+
+.app {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  height: 100%;
+  background: var(--bg);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The view area: exactly one `.view` fills it. */
+.main-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ------------------------------------------------------------------- rail */
+
+.rail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--sp-3) var(--sp-3) var(--sp-3);
+  overflow: hidden;
+  background: var(--rail-bg);
+  color: var(--rail-text);
+  -webkit-app-region: drag;
+}
+
+/* Two soft glows: brand blue top left, brand green bottom left. They dim when the window is not
+   the focused one. */
+.rail::before,
+.rail::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.rail::before {
+  top: -90px;
+  left: -90px;
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, rgba(76, 141, 255, 0.34), transparent 68%);
+  opacity: 1;
+}
+
+.rail::after {
+  bottom: -110px;
+  left: -90px;
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, rgba(61, 224, 138, 0.16), transparent 68%);
+  opacity: 1;
+}
+
+.app.unfocused .rail::before,
+.app.unfocused .rail::after {
+  opacity: 0.4;
+}
+
+.rail > * {
+  position: relative;
+  z-index: 1;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+
+.rail-brand svg {
+  flex: none;
+}
+
+.rail-word {
+  color: var(--rail-text-strong);
+  font: 400 var(--fs-lg) / 1 var(--font-display);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.rail-word b {
+  font-weight: 600;
+}
+
+.rail-nav,
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-foot {
+  margin-top: auto;
+}
+
+.rail-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 var(--sp-3) 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--rail-text);
+  font-size: var(--fs-md);
+  text-align: left;
+  -webkit-app-region: no-drag;
+}
+
+.rail-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--rail-text-strong);
+}
+
+.rail-item:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.rail-item.current {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--rail-text-strong);
+  font-weight: 600;
+}
+
+/* The brand-gradient bar of the current view. */
+.rail-item.current::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand-grad);
+}
+
+.rail :focus-visible {
+  outline: 2px solid #8fb4ff;
+  outline-offset: -2px;
+}
+
+.rail-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A count on the dark ground. Amber (`.warn`) when something holds work. */
+.rail-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--rail-text-strong);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rail-pill.zero {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--rail-text);
+  font-weight: 500;
+}
+
+/* The rail is dark in both schemes, so its amber is the dark scheme's own. */
+.rail-pill.warn {
+  background: #ff9f0a;
+  color: #1a1200;
+}
+
+/* An amber dot: a project needs you. */
+.rail-attn {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff9f0a;
+  box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.25);
+}
+
+.rail-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--rail-text-strong);
+  font-size: var(--fs-sm);
+  -webkit-app-region: no-drag;
+}
+
+.rail-update svg {
+  flex: none;
+}
+
+button.rail-update.ready {
+  border-color: transparent;
+  background: var(--brand-grad);
+  font-weight: 600;
+  text-align: left;
+}
+
+button.rail-update.ready:hover:not(:disabled) {
+  background: var(--brand-grad);
+  filter: brightness(1.12);
+}
+
+.rail-version {
+  padding: var(--sp-2) var(--sp-3) 0;
+  color: var(--rail-text);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+/* -------------------------------------------------------------- title bar */
+
+.titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 36px;
+  padding-left: var(--sp-3);
+  background: var(--bg);
+  -webkit-app-region: drag;
+}
+
+.titlebar-drag {
+  flex: 1;
+  align-self: stretch;
+}
+
+.titlebar button {
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-refresh {
+  width: 30px;
+  height: 28px;
+  margin-right: var(--sp-2);
+}
+
+.winbtns {
+  display: flex;
+  align-self: stretch;
+}
+
+.winbtn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.winbtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.winbtn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.winbtn.close:hover:not(:disabled),
+.winbtn.close:active:not(:disabled) {
+  background: #e81123;
+  color: #fff;
+}
+
+.winbtn:focus-visible {
+  outline-offset: -2px;
+}

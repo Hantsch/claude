@@ -4,22 +4,20 @@ import {
   architectRow,
   backlogText,
   compactRow,
-  compactSprintLine,
   focusLine,
-  hasWslHost,
   meter,
   nextRow,
   parseExpanded,
+  PHASE_MAX_CHARS,
   phaseRow,
-  phaseStrip,
   releaseRow,
+  rowChips,
   sprintHeadline,
   stepper,
   storyChips,
   techDebtRow,
   timeLeftText,
   trailLine,
-  wslDistros,
 } from '../../src/renderer/lib/projectCard.ts';
 
 function sprint(over: Partial<ScrumSprint> = {}): ScrumSprint {
@@ -97,6 +95,19 @@ describe('idle rows', () => {
     expect(phaseRow(summary()).text).toBe('1 · The King moves in · 4/6 milestones');
     expect(phaseRow(summary({ milestonesDone: 0, milestonesTotal: 1 })).text).toMatch(/0\/1 milestone$/);
     expect(phaseRow(summary({ phase: null }))).toEqual({ text: 'no roadmap', tone: 'dim' });
+  });
+
+  it('phase: a paragraph is cut at a word, keeps the milestones and carries the whole line', () => {
+    const phase = `Cleanup sprints without a milestone: ${'S61 security debt (436, 437, 442), '.repeat(8)}done.`;
+    const row = phaseRow(summary({ phase }));
+    const [name, milestones] = row.text.split('… · ');
+    expect(milestones).toBe('4/6 milestones');
+    expect(name!.length).toBeLessThanOrEqual(PHASE_MAX_CHARS);
+    expect(phase.startsWith(name!)).toBe(true);
+    expect(phase[name!.length]).toMatch(/[\s,;:(]/);
+    expect(row.full).toBe(phase);
+    // A short phase is shown whole and needs no tooltip.
+    expect(phaseRow(summary()).full).toBeUndefined();
   });
 
   it('release: yes, NO, UNVERIFIED, not tracked, running', () => {
@@ -209,14 +220,6 @@ describe('running sprint', () => {
   });
 });
 
-describe('hosts', () => {
-  it('spots a WSL host and names its distros', () => {
-    expect(hasWslHost(['windows'])).toBe(false);
-    expect(hasWslHost(['windows', 'wsl:Ubuntu'])).toBe(true);
-    expect(wslDistros(['windows', 'wsl:Ubuntu', 'wsl:Debian'])).toEqual(['Ubuntu', 'Debian']);
-  });
-});
-
 describe('phase row with a phase name that is only a table rule', () => {
   it('shows the milestone count alone', async () => {
     const { phaseRow } = await import('../../src/renderer/lib/projectCard.ts');
@@ -228,12 +231,10 @@ describe('phase row with a phase name that is only a table rule', () => {
 describe('compact row', () => {
   it('a project without ai-scrum state has only a dim placeholder', () => {
     expect(compactRow(null, 0)).toMatchObject({
-      sprint: { text: '—', tone: 'dim' },
+      sprint: { text: 'no ai-scrum', tone: 'dim' },
       percent: null,
       title: null,
-      release: null,
-      debt: null,
-      architect: null,
+      chips: [],
       age: null,
     });
   });
@@ -253,83 +254,60 @@ describe('compact row', () => {
     expect(row.percent).toBeNull();
   });
 
-  it('colours the meters: red when due, amber near the limit, plain otherwise', () => {
-    expect(compactRow(summary({ techDebt: { count: 19, limit: 10, due: true } }), 0).debt).toMatchObject({
-      text: '19 / 10',
-      tone: 'bad',
-    });
-    expect(compactRow(summary({ techDebt: { count: 9, limit: 10, due: false } }), 0).debt?.tone).toBe('warn');
-    expect(compactRow(summary(), 0).debt?.tone).toBeNull();
-    expect(compactRow(summary({ architect: { since: 3, every: 0, due: false, lastReview: null } }), 0).architect).toBeNull();
+  it('names the next planned sprint when none runs', () => {
+    const row = compactRow(summary({ nextPlanned: { id: 'S15', storyCount: 5 } }), 0);
+    expect(row.sprint).toMatchObject({ text: 'no sprint · next S15', tone: 'dim', title: 'S15 planned · 5 stories' });
   });
 
-  it('carries the release verdict as the tooltip', () => {
-    const row = compactRow(
-      summary({ release: { kind: 'NO', verdict: 'releasable: NO — lint', step: 'release-check', isRunning: false, sprintId: null, endedAt: null } }),
-      0,
-    );
-    expect(row.release).toEqual({ text: '✗ NO', tone: 'bad', title: 'releasable: NO — lint' });
+  it('a phase-4 release without a sprint reads as a release', () => {
+    const row = compactRow(summary({ releasing: { id: 'S13', title: 'Ship it', step: 'release-check' } }), 0);
+    expect(row.sprint).toMatchObject({ text: 'S13 Release', tone: 'info' });
+    expect(row.title).toBe('Ship it');
   });
 });
 
-describe('compact sprint line', () => {
-  it('shows the stepper and, in Build, every story as a chip', () => {
-    const line = compactSprintLine(summary({ sprint: sprint() }));
-    expect(line?.steps.map((step) => `${step.label}:${step.state}`)).toEqual([
-      'Clarify:done',
-      'Refine:done',
-      'Build:current',
-      'Gate:todo',
-      'Review:todo',
-      'Release:todo',
+describe('row chips', () => {
+  const idle = summary({
+    techDebt: { count: 0, limit: 10, due: false },
+    architect: { since: 0, every: 20, due: false, lastReview: null },
+  });
+
+  it('has no chip while release, debt and architect say nothing', () => {
+    expect(rowChips(idle)).toEqual([]);
+  });
+
+  it('shows the debt from the first item and reds it at the limit; amber stays out of it', () => {
+    expect(rowChips(summary({ ...idle, techDebt: { count: 9, limit: 10, due: false } }))).toMatchObject([
+      { key: 'debt', text: '9 / 10', tone: null },
     ]);
-    expect(line?.chips?.map((chip) => chip.text)).toEqual(['✓ 024', '✓ 025', '● 026', '027']);
+    expect(rowChips(summary({ ...idle, techDebt: { count: 19, limit: 10, due: true } }))).toMatchObject([
+      { key: 'debt', text: '19 / 10', tone: 'bad' },
+    ]);
   });
 
-  it('has no chips outside Build', () => {
-    const line = compactSprintLine(summary({ sprint: sprint({ phase: 'refine' }) }));
-    expect(line?.steps.find((step) => step.state === 'current')?.label).toBe('Refine');
-    expect(line?.chips).toBeNull();
+  it('shows the architect cadence once stories have come since the review, red when due', () => {
+    expect(rowChips(summary({ ...idle, architect: { since: 3, every: 20, due: false, lastReview: '2026-10-12' } }))).toMatchObject([
+      { key: 'architect', text: '3 / 20', tone: null },
+    ]);
+    expect(rowChips(summary({ ...idle, architect: { since: 20, every: 20, due: true, lastReview: null } }))[0]?.tone).toBe('bad');
+    expect(rowChips(summary({ ...idle, architect: { since: 3, every: 0, due: false, lastReview: null } }))).toEqual([]);
   });
 
-  it('puts a phase-4 release without a sprint at Release, and is null with neither', () => {
-    const line = compactSprintLine(summary({ releasing: { id: 'S13', title: 'x', step: null } }));
-    expect(line?.steps.find((step) => step.state === 'current')?.label).toBe('Release');
-    expect(line?.chips).toBeNull();
-    expect(compactSprintLine(summary())).toBeNull();
-    expect(compactSprintLine(null)).toBeNull();
+  it('carries the release verdict without its glyph and the verdict text as the tooltip', () => {
+    const release = { kind: 'NO' as const, verdict: 'releasable: NO — lint', step: 'release-check', isRunning: false, sprintId: null, endedAt: null };
+    expect(rowChips(summary({ ...idle, release }))).toEqual([
+      { key: 'release', label: 'Release', text: 'NO', tone: 'bad', title: 'releasable: NO — lint' },
+    ]);
+    expect(rowChips(summary({ ...idle, release: { ...release, kind: 'yes' } }))[0]).toMatchObject({ text: 'yes', tone: 'ok' });
+    expect(rowChips(summary({ ...idle, release: { ...release, kind: 'UNVERIFIED' } }))[0]).toMatchObject({ tone: 'warn' });
+    expect(rowChips(summary({ ...idle, release: { ...release, isRunning: true, step: 'roadmap-check' } }))[0]).toMatchObject({
+      text: 'checking · roadmap check',
+      tone: 'info',
+    });
   });
 });
 
-describe('popover phase strip', () => {
-  it('names sprint, phase and - in Build only - the stories done', () => {
-    expect(phaseStrip(summary({ sprint: sprint() }))).toMatchObject({
-      sprintId: 'S14',
-      label: 'Build',
-      count: '2/4',
-      title: '✓ Clarify · ✓ Refine · ● Build · Gate · Review · Release',
-    });
-    expect(phaseStrip(summary({ sprint: sprint() }))?.steps.map((step) => `${step.text}:${step.state}`)).toEqual([
-      'Cla:done',
-      'Ref:done',
-      'Build:current',
-      'Gate:todo',
-      'Rev:todo',
-      'Rel:todo',
-    ]);
-    expect(phaseStrip(summary({ sprint: sprint({ phase: 'refine' }) }))).toMatchObject({ label: 'Refine', count: null });
-  });
-
-  it('shows a phase-4 release at Release and is null without a sprint', () => {
-    expect(phaseStrip(summary({ releasing: { id: 'S13', title: 'x', step: null } }))).toMatchObject({
-      sprintId: 'S13',
-      label: 'Release',
-      count: null,
-    });
-    expect(phaseStrip(summary())).toBeNull();
-    expect(phaseStrip(null)).toBeNull();
-  });
-
+describe('deliverables bar', () => {
   it('scales the deliverables bar past ten and leaves it out without deliverables', () => {
     const many = focusLine(sprint({ focus: { ...sprint().focus!, deliverablesDone: 6, deliverablesTotal: 12 } }));
     expect(many?.deliverables?.meter).toMatchObject({ cells: 10, filled: 5, tone: 'ok' });

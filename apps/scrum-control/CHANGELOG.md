@@ -9,7 +9,28 @@ section on release.
 
 ## Unreleased
 
-<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+- **Scrum Control is now a window in the taskbar instead of a tray icon.** A frameless window with
+  its own title bar, a new look and a navigation rail on the left. Closing the window quits the
+  app. The count of what needs you - open cards that hold work and projects that need attention -
+  sits on the taskbar icon, which flashes when it rises while the window is in the background.
+  The global shortcut (`Ctrl+Alt+S`) brings the window forward.
+- **New Projects view:** every project of your development folders (Settings → Project folders),
+  with search and filters. Each project opens on its own page - progress, what waits on you, the
+  roadmap, the stories with the sprint each one is in, and the sprints.
+- **Open in VS Code** from any project: brings its window forward, or starts VS Code on the
+  folder.
+- The Inbox now covers the cards of every project in your folders, not only the open ones. Discuss
+  starts VS Code when the project has no open window.
+- "Projects" (open windows and live sessions) is now **Active**, and shows a project's live
+  sessions with Jump.
+- Settings are grouped into sections; Updates come first.
+- The notifications master switch now silences the sprint toasts too, not only the session
+  toasts.
+- **Updates are on by default.** An install that still had the old default (off) is switched on
+  once - turn it off under Settings → Updates.
+- Removed: the tray icon and its popover, the Sessions tab, the History tab and the session detail
+  window.
+- New app icon.
 
 ## 0.3.0 — 2026-12-08
 

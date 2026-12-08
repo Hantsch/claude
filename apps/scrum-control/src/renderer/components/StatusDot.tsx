@@ -6,8 +6,7 @@ export function StatusDot({
   size,
 }: {
   status: SessionStatus;
-  /** `sm` is the popover's second row (story 010 D1), where the dot only re-states the
-   *  status next to its text and must not compete with the full-size dot on line 1. */
+  /** `sm` re-states a status next to its own text and must not compete with a full-size dot. */
   size?: 'sm';
 }): React.JSX.Element {
   return (

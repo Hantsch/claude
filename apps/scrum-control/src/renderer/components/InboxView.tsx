@@ -1,23 +1,30 @@
 /**
- * The Inbox tab (CONCEPT §11): every card that waits on the user, across the shown projects.
- * The list on the left, the selected card on the right; answering writes into the card's file
- * through main, and that is the only thing this tab changes in a project.
+ * The Inbox view (CONCEPT §11): every card that waits on the user, across every known project -
+ * the active ones and those of the repository folders. The list on the left, the selected card
+ * on the right; answering writes into the card's file through main, and that is the only thing
+ * this view changes in a project.
  *
  * The view holds what is on screen and nothing else: the list in view, the selection, the note
- * being typed and the steps ticked off. The cards and the filters come in as props - the
- * filters live in the window shell, so they survive a look at another tab - and the order and
- * the keyboard are `lib/inboxModel.ts`.
+ * being typed and the steps ticked off. The cards come from `useAppData()`; a navigation target
+ * (a project to filter by, a card to select - also one that is snoozed or answered) is applied
+ * when it arrives. The order and the keyboard are `lib/inboxModel.ts`.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CardReply } from '../../shared/ipc.ts';
 import { api } from '../api.ts';
+import { useAppData } from '../data.tsx';
 import {
   NO_FILTER,
   ageLabel,
   answerNote,
   answerSummary,
   applyFilter,
+  cardSources,
+  inboxCounts,
+  inboxItems,
+  inboxLists,
+  inboxProjects,
   inlineParts,
   isFiltered,
   keyAction,
@@ -25,9 +32,10 @@ import {
   replyLines,
   type InboxFilter,
   type InboxItem,
-  type InboxLists,
   type InboxViewId,
 } from '../lib/inboxModel.ts';
+import { Icon } from './ui/Icon.tsx';
+import { ViewHeader } from './ui/ViewHeader.tsx';
 import '../inbox.css';
 
 const VIEWS: readonly (readonly [InboxViewId, string])[] = [
@@ -58,14 +66,14 @@ interface LastAction {
   undo: { type: 'answer' | 'later'; item: InboxItem } | null;
 }
 
-export interface InboxViewProps {
-  lists: InboxLists;
-  /** Project (from the tab bar), kind and "holds work only". */
-  filter: InboxFilter;
-  onFilter: (next: InboxFilter) => void;
-  /** Counts up when the tab bar's "holds work" mark is clicked: back to the open list. */
-  holdsJump: number;
-}
+/** The filter outlives the view: a look at another view does not clear it. */
+let rememberedFilter: InboxFilter = NO_FILTER;
+/**
+ * The project filter was set by a link (a card or "Open in Inbox" on a project page), not chosen
+ * here. Such a filter ends with the next plain visit (the rail, Ctrl+1), so the Inbox shows every
+ * card again - the ones the rail's count is about.
+ */
+let projectFromLink = false;
 
 function Inline({ text, onCopy }: { text: string; onCopy?: (code: string) => void }): React.JSX.Element {
   return (
@@ -93,8 +101,30 @@ function KindChip({ item }: { item: InboxItem }): React.JSX.Element {
   return <span className={`ib-kind ${item.card.kind}`}>{item.card.kind.toUpperCase()}</span>;
 }
 
-export function InboxView({ lists, filter, onFilter, holdsJump }: InboxViewProps): React.JSX.Element {
+export function InboxView(): React.JSX.Element {
+  const { projects, repo, later, now, target } = useAppData();
+  // The lists are re-derived on the data's 5 s beat, so a snooze ends on its own.
+  const all = useMemo(() => inboxItems(cardSources(projects, repo), later, now), [projects, repo, later, now]);
+  const lists = useMemo(() => inboxLists(all), [all]);
+  const counts = inboxCounts(lists);
+  const cardProjects = useMemo(() => inboxProjects(all), [all]);
+
+  const [filter, setFilterState] = useState<InboxFilter>(rememberedFilter);
+  const setFilter = (next: InboxFilter): void => {
+    rememberedFilter = next;
+    setFilterState(next);
+  };
+  // A project whose last card was closed is no filter any more.
+  const shownFilter: InboxFilter = cardProjects.some((project) => project.key === filter.project)
+    ? filter
+    : { ...filter, project: '' };
+  const onFilter = (next: InboxFilter): void => {
+    if (next.project !== rememberedFilter.project) projectFromLink = false;
+    setFilter(next);
+  };
+
   const [view, setView] = useState<InboxViewId>('open');
+  const [pending, setPending] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -106,23 +136,45 @@ export function InboxView({ lists, filter, onFilter, holdsJump }: InboxViewProps
   const noteField = useRef<HTMLInputElement | null>(null);
   const rows = useRef<HTMLDivElement | null>(null);
 
-  const visible = applyFilter(lists[view], filter);
+  const visible = applyFilter(lists[view], shownFilter);
   const selectedKey = nextSelection(visible, selected, index);
   const position = visible.findIndex((item) => item.key === selectedKey);
   const current = position < 0 ? null : (visible[position] ?? null);
   const draft = current === null ? '' : (drafts[current.key] ?? '');
   const ticked = current === null ? [] : (ticks[current.key] ?? []);
 
-  // The tab bar's amber mark, clicked while this tab shows another list: back to the open one.
-  // The shell has set the filter; a fresh mount starts on the open list anyway.
-  const seenJump = useRef(holdsJump);
+  // A navigation target: filter by its project, and select its card once the card is known. The
+  // view is mounted by the very navigation that names it, so the target present at mount counts.
+  const seenTarget = useRef<typeof target | null>(null);
   useEffect(() => {
-    if (holdsJump === seenJump.current) return;
-    seenJump.current = holdsJump;
-    setView('open');
-    setIndex(0);
-    setSelected(null);
-  }, [holdsJump]);
+    if (target === seenTarget.current || target.tab !== 'inbox') return;
+    seenTarget.current = target;
+    if (target.cardKey !== null) {
+      setFilter({ ...NO_FILTER, project: target.projectKey ?? '' });
+      projectFromLink = target.projectKey !== null;
+      setPending(target.cardKey);
+    } else if (target.projectKey !== null) {
+      setFilter({ ...rememberedFilter, project: target.projectKey });
+      projectFromLink = true;
+      setIndex(0);
+      setSelected(null);
+    } else if (projectFromLink) {
+      setFilter({ ...rememberedFilter, project: '' });
+      projectFromLink = false;
+      setIndex(0);
+    }
+  }, [target]);
+
+  // The card a target named, in whichever list it is in (open, snoozed or answered).
+  useEffect(() => {
+    if (pending === null) return;
+    const list = (['open', 'later', 'answered'] as const).find((id) => lists[id].some((item) => item.key === pending));
+    if (list === undefined) return;
+    setPending(null);
+    setView(list);
+    setSelected(pending);
+    setIndex(Math.max(0, lists[list].findIndex((item) => item.key === pending)));
+  }, [pending, lists]);
 
   // A card that left the list hands the selection to the one that took its place.
   useEffect(() => {
@@ -329,36 +381,60 @@ export function InboxView({ lists, filter, onFilter, holdsJump }: InboxViewProps
   };
 
   return (
-    <>
+    <div className="view fill">
+      <ViewHeader
+        title="Inbox"
+        subtitle={
+          counts.open === 0
+            ? 'Nothing waits on you'
+            : `${counts.open} open card${counts.open === 1 ? '' : 's'}${counts.holding > 0 ? ` - ${counts.holding} hold${counts.holding === 1 ? 's' : ''} work` : ''}`
+        }
+      >
+        {cardProjects.length > 1 && (
+          <select
+            aria-label="Project"
+            value={shownFilter.project}
+            onChange={(event) => { onFilter({ ...shownFilter, project: event.target.value }); setIndex(0); }}
+          >
+            <option value="">All projects</option>
+            {cardProjects.map((project) => (
+              <option key={project.key} value={project.key}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </ViewHeader>
+      <div className="view-body ib">
       <div className="ib-list">
         <div className="ib-head">
-          <div className="segmented" role="tablist" aria-label="Cards">
+          <div className="seg" role="tablist" aria-label="Cards">
             {VIEWS.map(([id, label]) => (
-              <button key={id} type="button" className={view === id ? 'active' : ''} onClick={() => show(id)}>
+              <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => show(id)}>
                 {label} <span className="n">{lists[id].length}</span>
               </button>
             ))}
           </div>
           <div className="ib-filters">
             {KINDS.map(([id, label]) => (
-              <button key={id} type="button" className={filter.kind === id ? 'active' : ''} onClick={() => { onFilter({ ...filter, kind: id }); setIndex(0); }}>
+              <button key={id} type="button" className={shownFilter.kind === id ? 'on' : ''} onClick={() => { onFilter({ ...shownFilter, kind: id }); setIndex(0); }}>
                 {label}
               </button>
             ))}
             <span className="spacer" />
             <button
               type="button"
-              className={`ib-toggle${filter.holdsOnly ? ' on' : ''}`}
-              aria-pressed={filter.holdsOnly}
-              onClick={() => { onFilter({ ...filter, holdsOnly: !filter.holdsOnly }); setIndex(0); }}
+              className={`ib-toggle${shownFilter.holdsOnly ? ' on' : ''}`}
+              aria-pressed={shownFilter.holdsOnly}
+              onClick={() => { onFilter({ ...shownFilter, holdsOnly: !shownFilter.holdsOnly }); setIndex(0); }}
             >
-              ⚠ Holds work only
+              <Icon name="alert" size={12} /> Holds work only
             </button>
           </div>
         </div>
         <div className="ib-rows" role="listbox" aria-label={`${view} cards`} ref={rows}>
           {visible.length === 0 ? (
-            isFiltered(filter) && lists[view].length > 0 ? (
+            isFiltered(shownFilter) && lists[view].length > 0 ? (
               <div className="empty">
                 No card matches the filter.
                 <br />
@@ -423,7 +499,7 @@ export function InboxView({ lists, filter, onFilter, holdsJump }: InboxViewProps
                 onPreview={() => setPreview(!preview)}
               />
             </div>
-            <div className="card-keys">
+            <div className="ib-card-keys">
               <span><span className="kbd">↑</span><span className="kbd">↓</span> card</span>
               {current.card.status === 'open' && (
                 <>
@@ -453,7 +529,8 @@ export function InboxView({ lists, filter, onFilter, holdsJump }: InboxViewProps
           </figure>
         </div>
       )}
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -485,8 +562,8 @@ function CardPane(props: CardPaneProps): React.JSX.Element {
   const found = isOpen ? card.answer : null;
 
   return (
-    <article className={`card pane ${card.kind}${isOpen ? '' : ' done'}`}>
-      <header className="card-head">
+    <article className={`ib-card ${card.kind}${isOpen ? '' : ' done'}`}>
+      <header className="ib-card-head">
         <KindChip item={item} />
         <span className="proj">{item.projectName}</span>
         {card.story !== null && (
@@ -505,18 +582,18 @@ function CardPane(props: CardPaneProps): React.JSX.Element {
       </header>
 
       {card.holds !== null && (
-        <div className="card-holds">
+        <div className="ib-card-holds">
           <b>⚠ Holds work</b>
           <span>{card.holds} until you answer</span>
         </div>
       )}
 
-      <h2 className="card-title"><Inline text={card.title} /></h2>
+      <h2 className="ib-card-title"><Inline text={card.title} /></h2>
 
-      <div className="card-rows">
+      <div className="ib-card-rows">
         <div className="sec">
           <div className="lbl">Context</div>
-          <div className="val card-ctx">
+          <div className="val ib-card-ctx">
             {card.context.map((paragraph, at) => (
               <p key={at}><Inline text={paragraph} /></p>
             ))}
@@ -642,7 +719,7 @@ function CardPane(props: CardPaneProps): React.JSX.Element {
                 )}
                 <div className="ans">
                   {card.kind !== 'decide' && (
-                    <button type="button" className="btn-primary" onClick={() => props.onAnswer({ isDone: true, ...note })}>
+                    <button type="button" className="btn primary" onClick={() => props.onAnswer({ isDone: true, ...note })}>
                       Done <span className="kbd">⏎</span>
                     </button>
                   )}
@@ -655,7 +732,11 @@ function CardPane(props: CardPaneProps): React.JSX.Element {
                   </button>
                   <button
                     type="button"
-                    title="Brings the project's VS Code window forward and copies a line that names this card, to paste into its session"
+                    title={
+                      item.hasWindow
+                        ? "Brings the project's VS Code window forward and copies a line that names this card, to paste into its session"
+                        : "Starts VS Code on the project and copies a line that names this card, to paste into its session"
+                    }
                     onClick={props.onDiscuss}
                   >
                     Discuss <span className="kbd">D</span>

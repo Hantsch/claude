@@ -2,7 +2,7 @@
   "name": "scrum-control",
   "version": "0.3.0",
   "private": true,
-  "description": "Windows tray overview of ai-scrum sprints and Claude Code sessions across projects",
+  "description": "Windows control window for ai-scrum projects: what runs, what needs you, and every project of your development folders",
   "author": "Roland Ebner",
   "license": "MIT",
   "type": "module",

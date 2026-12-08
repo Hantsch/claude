@@ -1,0 +1,684 @@
+/* The shared UI vocabulary. Views build from these classes and from the React components in
+   components/ui/ (Icon, ViewHeader, EmptyState, Switch, Progress, Chip); one line above each
+   rule says what it is for. Colours and sizes come from the tokens in styles.css, so both
+   colour schemes need no rules of their own. Amber (--status-waiting) means "needs you", and
+   nothing else. */
+
+/* ------------------------------------------------------------------ view */
+
+/* A view's root: fills the main column, pads it and scrolls. Header first, content after. */
+.view {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  overflow: auto;
+}
+
+/* A view that does not scroll as a whole but splits itself into panes that do (the Inbox).
+   Put the panes in `.view-body`. */
+.view.fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: var(--sp-5);
+}
+
+.view-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* The title row of a view: `.view-title` and `.view-sub` left, `.view-tools` right. */
+/* The tools wrap under the title when both do not fit on one line (a narrow window), so the
+   title never shrinks to nothing. */
+.view-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3) var(--sp-4);
+  min-height: 44px;
+  margin-bottom: var(--sp-5);
+}
+
+.view-header > .view-text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.view-title {
+  margin: 0;
+  font: 600 var(--fs-xl) / 1.2 var(--font-display);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-sub {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------------ card */
+
+/* A raised surface on the calm ground. */
+.card {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+/* Title row of a card: `.card-title` left, tools right. */
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4) 0;
+}
+
+/* Small uppercase label of a card or a section. */
+.card-title {
+  margin: 0;
+  color: var(--text-dim);
+  font: 600 var(--fs-xs) / 1.3 var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.card-body {
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}
+
+/* A card that can be clicked: lifts its border on hover, shows the focus ring. */
+.card.clickable {
+  cursor: pointer;
+  transition:
+    border-color var(--ease),
+    background var(--ease);
+}
+
+.card.clickable:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--bg-hover);
+}
+
+/* A card that needs the owner: amber edge. */
+.card.attention {
+  border-color: color-mix(in srgb, var(--status-waiting) 55%, var(--border));
+}
+
+/* --------------------------------------------------------------- buttons */
+
+/* A button of the app: use `.btn` for text buttons. Bare <button> is styled too (styles.css). */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+/* The one main action of a place: brand gradient, white text. */
+.btn.primary {
+  border-color: transparent;
+  background: var(--brand-grad);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--brand-grad);
+  filter: brightness(1.12);
+}
+
+.btn.primary:active:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+/* No box until hovered. */
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.btn.ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* Destructive: red text and border, red ground on hover. */
+.btn.danger {
+  color: var(--band-red);
+  border-color: color-mix(in srgb, var(--band-red) 50%, var(--border));
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--band-red) 14%, transparent);
+  border-color: var(--band-red);
+}
+
+/* Compact variant, for rows and toolbars. */
+.btn.small {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  border-radius: 6px;
+}
+
+/* A square button holding one <Icon>. Give it a title and an aria-label. */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.icon-btn:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.icon-btn.on {
+  color: var(--accent);
+}
+
+/* Icon spinning while something runs (a refresh in flight). */
+.spin svg {
+  animation: ui-spin 900ms linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------- chip, pill, dot */
+
+/* A small label: state, kind, version. Tones: ok warn bad info muted. Default is neutral. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.ok {
+  --tone: var(--status-done);
+}
+
+.chip.warn {
+  --tone: var(--status-waiting);
+}
+
+.chip.bad {
+  --tone: var(--band-red);
+}
+
+.chip.info {
+  --tone: var(--status-working);
+}
+
+.chip.muted {
+  background: transparent;
+  color: var(--text-faint);
+}
+
+.chip.ok,
+.chip.warn,
+.chip.bad,
+.chip.info {
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone);
+}
+
+/* A count in a round box: tabular digits, never wider than its number. Tone `.warn` = amber. */
+.pill {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.pill.warn {
+  background: color-mix(in srgb, var(--status-waiting) 22%, transparent);
+  color: var(--status-waiting);
+}
+
+.pill.accent {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Tones of a status dot (`.dot` is 10px, `.dot.sm` 7px). Tones: ok warn bad info muted; `.pulse` for something working. */
+.dot.ok {
+  background: var(--status-done);
+}
+
+.dot.warn {
+  background: var(--status-waiting);
+}
+
+.dot.bad {
+  background: var(--band-red);
+}
+
+.dot.info {
+  background: var(--status-working);
+}
+
+.dot.muted {
+  background: var(--status-ended);
+}
+
+/* ------------------------------------------------------------------ stat */
+
+/* A figure with a label above and a hint below: `.stat-label`, `.stat-value`, `.stat-sub`. */
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.stat-label {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stat-value {
+  font: 600 22px / 1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-value.warn {
+  color: var(--status-waiting);
+}
+
+.stat-sub {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A row of stats on an even grid. */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--sp-3);
+}
+
+/* -------------------------------------------------------------- progress */
+
+/* A thin bar: `.progress-fill` inside carries the width. Tones on the bar: ok warn bad. */
+.progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand-grad);
+  transition: width 240ms ease;
+}
+
+.progress.ok .progress-fill {
+  background: var(--status-done);
+}
+
+.progress.warn .progress-fill {
+  background: var(--status-waiting);
+}
+
+.progress.bad .progress-fill {
+  background: var(--band-red);
+}
+
+/* ------------------------------------------------------ seg, search, kbd */
+
+/* Segmented filter: a row of buttons, the chosen one `.on`. */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+}
+
+.seg button {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.seg button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.seg button.on {
+  background: var(--bg-active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A search field with a magnifier: <label class="search"><Icon name="search"/><input/></label>. */
+.search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.search > svg {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+}
+
+.search input {
+  width: 220px;
+  padding-left: 30px;
+  border-radius: var(--radius-sm);
+}
+
+/* A key cap: <span class="kbd">Ctrl</span>. */
+.kbd {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font: 10.5px / 1 var(--font-mono);
+}
+
+/* ---------------------------------------------------------------- switch */
+
+/* A checkbox drawn as a toggle: <label class="switch"><input type="checkbox"/><span/></label>. */
+.switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 20px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch .track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--bg-active);
+  border: 1px solid var(--border);
+  pointer-events: none;
+  transition:
+    background var(--ease),
+    border-color var(--ease);
+}
+
+.switch .track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition:
+    transform var(--ease),
+    background var(--ease);
+}
+
+.switch input:checked + .track {
+  background: var(--brand-grad);
+  border-color: transparent;
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(14px);
+  background: #fff;
+}
+
+.switch input:hover:not(:disabled) + .track {
+  border-color: var(--accent);
+}
+
+.switch input:disabled {
+  cursor: default;
+}
+
+.switch input:disabled + .track {
+  opacity: 0.5;
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ field-row */
+
+/* A setting: label and hint on the left, the control on the right. */
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.field-row:first-child {
+  border-top: 0;
+}
+
+.field-row > .field-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-row .field-label {
+  font-size: var(--fs-md);
+}
+
+.field-row .field-hint {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.field-row > .field-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ----------------------------------------------------------- empty state */
+
+/* Nothing to show: icon, title, text, actions - centred, with room around it. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 440px;
+  margin: 8vh auto 0;
+  padding: var(--sp-6) var(--sp-4);
+  text-align: center;
+}
+
+.empty-state .empty-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--sp-4);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.empty-state h2 {
+  margin-bottom: 6px;
+  font: 600 var(--fs-lg) / 1.3 var(--font-display);
+}
+
+.empty-state p {
+  margin: 0;
+  color: var(--text-dim);
+  user-select: text;
+}
+
+.empty-state .empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+/* ---------------------------------------------------------------- crumbs */
+
+/* Breadcrumb / back line: <nav class="crumbs"><button>Projects</button><span>/</span> name</nav>. */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: var(--sp-2);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.crumbs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+
+.crumbs button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.crumbs .sep {
+  color: var(--text-faint);
+}
+
+/* ------------------------------------------------------------ truncation */
+
+/* One line with an ellipsis. Always give the element a `title` with the full text. */
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Digits that line up in columns. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

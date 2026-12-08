@@ -1,61 +1,144 @@
 /**
- * The Inbox tab is the main window's first one, the Projects tab the one it opens on. vitest
- * runs without a render harness here, so this pins the wiring by source, the way
- * `showInMainWindow.test.ts` does: the main-process side (`MainTab`, the default,
- * `--show projects`) and the renderer side.
+ * The shell of the main window: the rail with its four views, the data provider that feeds
+ * them, and the rule that the renderer calls no API method the contract has dropped. vitest runs
+ * without a render harness here, so this pins the wiring by source, the way
+ * `showInMainWindow.test.ts` does.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+const SRC = new URL('../../src', import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, '$1');
+
 function source(relative: string): string {
-  return readFileSync(
-    new URL(`../../src/${relative}`, import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, '$1'),
-    'utf8',
-  );
+  return readFileSync(join(SRC, relative), 'utf8');
 }
 
-describe('Projects tab wiring', () => {
-  it('the main process knows the tab and opens it by default', () => {
-    expect(source('main/windows.ts')).toContain("export type MainTab = 'inbox' | 'projects' | 'sessions' | 'history' | 'settings'");
-    expect(source('main/windows.ts')).toContain("openMain(tab: MainTab = 'projects'");
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? files(path) : [path];
+  });
+}
+
+describe('main window shell wiring', () => {
+  it('the views are the four of the contract, and the rail names the three working ones and Settings', () => {
+    expect(source('shared/ipc.ts')).toContain("export type MainTab = 'inbox' | 'active' | 'projects' | 'settings'");
+    const data = source('renderer/data.tsx');
+    expect(data).toContain("['inbox', 'active', 'projects', 'settings']");
+    const rail = source('renderer/components/shell/Rail.tsx');
+    for (const view of ['inbox', 'active', 'projects', 'settings']) expect(rail).toContain(`view: '${view}'`);
+    expect(rail).toContain('navigate({ tab: entry.view })');
   });
 
-  it('--show accepts every tab and falls back to Projects', () => {
-    const index = source('main/index.ts');
-    expect(index).toContain("['inbox', 'projects', 'sessions', 'history', 'settings', 'popover']");
-    expect(index).not.toMatch(/return 'sessions';/);
-  });
-
-  it('the renderer lists Inbox first, lands on Projects by default and renders both views', () => {
+  it('every view exists and is rendered by the shell, which lands on Active by default', () => {
     const app = source('renderer/App.tsx');
-    expect(app).toContain("const TABS: readonly MainTab[] = ['inbox', 'projects', 'sessions', 'history', 'settings']");
-    expect(app).toContain("?? 'projects'");
-    expect(app).toContain('<ProjectsView />');
-    expect(app).toContain('<InboxView');
+    for (const view of ['<InboxView />', '<ActiveView />', '<ProjectsHub />', '<SettingsView />']) {
+      expect(app).toContain(view);
+    }
+    expect(app).toContain('<Rail />');
+    expect(app).toContain('<TitleBar />');
+    expect(source('renderer/data.tsx')).toContain(": 'active'");
   });
 
-  it('the inbox counts stand in the tab bar on every tab', () => {
+  it('Ctrl+1 to Ctrl+4 switch views and the choice is remembered', () => {
     const app = source('renderer/App.tsx');
-    // Outside the `tab === 'inbox'` branch: the open count and the cards that hold work.
-    expect(app).toContain('ib-count');
-    expect(app).toContain('ib-holdcount');
-    expect(app).toContain('api.getInboxLater()');
-    expect(app).toContain('api.onInboxLaterChanged');
+    expect(app).toContain("'1': 'inbox'");
+    expect(app).toContain("'4': 'settings'");
+    expect(app).toContain('event.ctrlKey');
+    expect(source('renderer/data.tsx')).toContain("'scrum-control.view'");
   });
 
-  it('the view asks once on mount and then follows the push', () => {
-    const view = source('renderer/components/ProjectsView.tsx');
-    expect(view).toContain('api.getProjects()');
-    expect(view).toContain('api.onProjectsChanged');
+  it('the data provider is the one place that subscribes to main', () => {
+    const data = source('renderer/data.tsx');
+    for (const call of [
+      'api.getProjects()',
+      'api.onProjectsChanged',
+      'api.getRepository()',
+      'api.onRepositoryChanged',
+      'api.refreshRepository()',
+      'api.getInboxLater()',
+      'api.onInboxLaterChanged',
+      'api.getWindowState()',
+      'api.onWindowStateChanged',
+      'api.onUpdateStatusChanged',
+      'api.onNavigate',
+    ]) {
+      expect(data).toContain(call);
+    }
+    for (const file of files(join(SRC, 'renderer')).filter((path) => /\.tsx?$/.test(path))) {
+      if (file.endsWith('data.tsx')) continue;
+      const text = readFileSync(file, 'utf8');
+      expect(text, file).not.toMatch(/api\.(onProjectsChanged|onRepositoryChanged|onInboxLaterChanged|onNavigate|onWindowStateChanged)/);
+    }
+  });
+
+  it('the Active view and the Inbox read the projects from the data provider, not from main', () => {
+    const active = source('renderer/components/ActiveView.tsx');
+    expect(active).toContain('useAppData()');
+    expect(active).not.toContain('api.getProjects');
+    const inbox = source('renderer/components/InboxView.tsx');
+    expect(inbox).toContain('useAppData()');
+    expect(inbox).toContain('cardSources(projects, repo)');
+  });
+
+  it('the title bar drives the window, and the glyph follows the maximized state', () => {
+    const bar = source('renderer/components/shell/TitleBar.tsx');
+    for (const call of ['api.windowMinimize()', 'api.windowToggleMaximize()', 'api.windowClose()', 'api.refresh()']) {
+      expect(bar).toContain(call);
+    }
+    expect(bar).toContain("windowState.maximized ? 'restore' : 'maximize'");
+    const css = source('renderer/shell.css');
+    expect(css).toContain('-webkit-app-region: drag');
+    expect(css).toContain('-webkit-app-region: no-drag');
   });
 
   it('settings offers a toggle for every scrum notification kind, WSL and the roots - and no unhide', () => {
-    const settings = source('renderer/components/SettingsView.tsx');
+    // The view holds the state and the layout; the sections live in components/settings/.
+    const settings = [
+      'renderer/components/SettingsView.tsx',
+      ...readdirSync(join(SRC, 'renderer/components/settings')).map((name) => `renderer/components/settings/${name}`),
+    ]
+      .map(source)
+      .join('\n');
     expect(settings).toContain('SCRUM_NOTIFICATION_KINDS.map');
     expect(settings).toContain('scrumNotifications');
     expect(settings).toContain('wsl: { ...settings.wsl');
     expect(settings).not.toContain('unhideProject');
     expect(settings).toContain('api.getHostRoots()');
+  });
+
+  it('no file in the renderer calls an API method the contract has dropped', () => {
+    const dropped = [
+      'getState',
+      'onStateChanged',
+      'getHistory',
+      'getDetail',
+      'dismiss',
+      'dismissAll',
+      'setSessionMuted',
+      'reindexHistory',
+      'revealPath',
+      'openMainWindow',
+      'openSessionDetail',
+      'closeDetailWindow',
+      'closePopover',
+      'onHistoryChanged',
+      'onDetailTarget',
+      'setPopoverHeight',
+      'getPopoverPinned',
+      'setPopoverPinned',
+    ];
+    const pattern = new RegExp(`\\bapi\\.(${dropped.join('|')})\\b`);
+    for (const file of files(join(SRC, 'renderer')).filter((path) => /\.tsx?$/.test(path))) {
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(pattern);
+    }
+  });
+
+  it('the old surfaces are gone', () => {
+    for (const gone of ['popover.html', 'popover.tsx', 'detail.html', 'detail.tsx', 'components/popover']) {
+      expect(() => statSync(join(SRC, 'renderer', gone)), gone).toThrow();
+    }
   });
 });

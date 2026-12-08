@@ -1,20 +1,48 @@
 /**
- * The inbox as data (CONCEPT §11): the cards of every shown project in one list, split into
- * open, snoozed and answered, with the filters, the order and the keyboard of the Inbox tab.
- * Pure: the projects, the snoozes and the clock come in as arguments, so all of it is tested
- * without a window.
+ * The inbox as data (CONCEPT §11): the cards of every known project - the active ones and those
+ * of the repository folders - in one list, split into open, snoozed and answered, with the
+ * filters, the order and the keyboard of the Inbox view. Pure: the projects, the snoozes and the
+ * clock come in as arguments, so all of it is tested without a window.
  */
 
 import type { ProjectView } from '../../core/projects/types.ts';
-import type { ScrumCard, ScrumCardKind } from '../../core/scrum/types.ts';
+import type { RepoState } from '../../core/repository/types.ts';
+import type { ProjectScrumSummary, ScrumCard, ScrumCardKind } from '../../core/scrum/types.ts';
 import type { CardReply, InboxLater } from '../../shared/ipc.ts';
+
+/** A project as the inbox sees it: where cards come from. */
+export interface InboxSource {
+  key: string;
+  name: string;
+  /** A VS Code window is open on the project. "Discuss" starts VS Code when there is none. */
+  hasWindow: boolean;
+  scrum: ProjectScrumSummary | null;
+}
+
+/**
+ * Every project that can hold cards: the active ones first, then the repository projects they
+ * do not already cover. A project in both lists counts once and the active state wins, because
+ * that one is watched and therefore the fresher.
+ */
+export function cardSources(active: readonly ProjectView[], repo: Pick<RepoState, 'projects'>): InboxSource[] {
+  const sources = new Map<string, InboxSource>();
+  for (const project of active) {
+    sources.set(project.key, { key: project.key, name: project.name, hasWindow: project.hasWindow, scrum: project.scrum });
+  }
+  for (const project of repo.projects) {
+    if (!sources.has(project.key)) {
+      sources.set(project.key, { key: project.key, name: project.name, hasWindow: false, scrum: project.scrum });
+    }
+  }
+  return [...sources.values()];
+}
 
 export interface InboxItem {
   /** `<projectKey>#<cardId>`: card ids run per project. */
   key: string;
   projectKey: string;
   projectName: string;
-  /** A VS Code window is open on the project: "Discuss" can bring it forward. */
+  /** A VS Code window is open on the project: "Discuss" brings it forward, else main starts VS Code. */
   hasWindow: boolean;
   card: ScrumCard;
   /** Snoozed with "Later", in the app only. */
@@ -50,8 +78,8 @@ export function ageDays(created: string | null, now: number): number | null {
 export const ageLabel = (days: number | null): string => (days === null ? '' : days === 0 ? 'today' : `${days}d`);
 
 /** Every card of every project that has any, with what the app knows beside the card. */
-export function inboxItems(projects: readonly ProjectView[], later: InboxLater, now: number): InboxItem[] {
-  return projects.flatMap((project) =>
+export function inboxItems(sources: readonly InboxSource[], later: InboxLater, now: number): InboxItem[] {
+  return sources.flatMap((project) =>
     (project.scrum?.cards ?? []).map((card): InboxItem => {
       const key = inboxKey(project.key, card.id);
       return {
@@ -109,7 +137,7 @@ export function applyFilter(list: readonly InboxItem[], filter: InboxFilter): In
   );
 }
 
-/** What the tab bar shows from every tab: the open cards, and those among them that hold work. */
+/** What the rail shows from every view: the open cards, and those among them that hold work. */
 export function inboxCounts(lists: InboxLists): { open: number; holding: number } {
   return { open: lists.open.length, holding: lists.open.filter((item) => item.card.holds !== null).length };
 }

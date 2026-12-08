@@ -19,7 +19,15 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   clipboard: [] as string[],
   opened: [] as string[],
+  launched: [] as string[],
   sent: [] as { channel: string; payload: unknown }[],
+}));
+
+vi.mock('../../src/main/vscode.ts', () => ({
+  launchVsCode: async (path: string) => {
+    h.launched.push(path);
+    return { ok: true, message: `Started VS Code on ${path}.` };
+  },
 }));
 
 vi.mock('electron', () => ({
@@ -32,6 +40,7 @@ vi.mock('electron', () => ({
     ],
   },
   clipboard: { writeText: (text: string) => h.clipboard.push(text) },
+  dialog: {},
   shell: {
     openPath: async (path: string) => {
       h.opened.push(path);
@@ -80,6 +89,9 @@ interface Harness {
   key: string;
   refreshed: string[];
   focused: string[];
+  repoRefreshed: string[];
+  setWindow: (hasWindow: boolean) => void;
+  asRepoOnly: () => void;
   call: <T>(channel: string, ...args: unknown[]) => Promise<T>;
   file: (path: string) => Promise<string>;
 }
@@ -103,6 +115,9 @@ async function harness(): Promise<Harness> {
   const key = 'c:/proj';
   const refreshed: string[] = [];
   const focused: string[] = [];
+  const repoRefreshed: string[] = [];
+  let repoOnly = false;
+  let hasWindow = true;
   // The project as the service would hold it: read from the files, re-read on refresh.
   let project: ProjectView | undefined;
   const read = async (): Promise<void> => {
@@ -112,7 +127,7 @@ async function harness(): Promise<Harness> {
       path: root,
       name: 'proj',
       section: 'scrum',
-      hasWindow: true,
+      hasWindow,
       windowPid: 1,
       hosts: [],
       sessions: [],
@@ -129,10 +144,19 @@ async function harness(): Promise<Harness> {
   const { registerIpc } = await import('../../src/main/ipc.ts');
   registerIpc({
     projects: {
-      getProject: (wanted: string) => (wanted === key ? project : undefined),
+      getProject: (wanted: string) => (wanted === key && !repoOnly ? project : undefined),
       refreshProject: async (path: string) => {
         refreshed.push(path);
         await read();
+      },
+    },
+    repository: {
+      getProject: (wanted: string) =>
+        wanted === key && repoOnly && project
+          ? { key, path: root, name: 'proj', scrum: project.scrum }
+          : undefined,
+      refreshProject: async (path: string) => {
+        repoRefreshed.push(path);
       },
     },
     inbox: new InboxStore(join(base, 'data')),
@@ -147,6 +171,14 @@ async function harness(): Promise<Harness> {
     key,
     refreshed,
     focused,
+    repoRefreshed,
+    setWindow: (value) => {
+      hasWindow = value;
+      project = project && { ...project, hasWindow: value };
+    },
+    asRepoOnly: () => {
+      repoOnly = true;
+    },
     call: async <T>(channel: string, ...args: unknown[]) => (await h.handlers.get(channel)?.({}, ...args)) as T,
     file: (path) => readFile(join(root, path), 'utf8'),
   };
@@ -156,6 +188,7 @@ describe('the card handlers', () => {
   beforeEach(() => {
     h.clipboard.length = 0;
     h.opened.length = 0;
+    h.launched.length = 0;
     h.sent.length = 0;
   });
 
@@ -168,6 +201,7 @@ describe('the card handlers', () => {
       CARD.replace('status: open', 'status: answered').replace(/## Answer\n$/, '## Answer\n\nDone\none marker is off\n'),
     );
     expect(x.refreshed).toEqual([x.root]);
+    expect(x.repoRefreshed).toEqual([x.root]);
 
     // The window's card is answered now; answering it again is refused, and still re-read.
     expect(await x.call<CardActionResult>(IPC.answerCard, x.key, 'A007', { isDone: true })).toEqual({
@@ -235,5 +269,28 @@ describe('the card handlers', () => {
     expect(discuss.ok).toBe(true);
     expect(discuss.message).toContain('Paste into its session');
     expect(await x.file('docs/asks/A007-map.md')).toBe(CARD);
+  });
+
+  it('a project of a repository folder has cards too, and the write refreshes both lists', async () => {
+    const x = await harness();
+    x.asRepoOnly();
+    expect((await x.call<CardActionResult>(IPC.answerCard, x.key, 'A007', { isDone: true })).ok).toBe(true);
+    expect(x.refreshed).toEqual([x.root]);
+    expect(x.repoRefreshed).toEqual([x.root]);
+    expect(await x.call(IPC.answerCard, 'c:/unknown', 'A007', { isDone: true })).toEqual({
+      ok: false,
+      message: 'That card is no longer shown.',
+    });
+  });
+
+  it('Discuss on a project without an open window starts VS Code on it instead', async () => {
+    const x = await harness();
+    x.asRepoOnly();
+    const discuss = await x.call<CardActionResult>(IPC.discussCard, x.key, 'A007');
+    expect(x.focused).toEqual([]);
+    expect(h.launched).toEqual([x.root]);
+    expect(h.clipboard).toEqual(['Let us discuss card A007 (docs/asks/A007-map.md): Does the map read well?']);
+    expect(discuss.ok).toBe(true);
+    expect(discuss.message).toContain('VS Code was started');
   });
 });

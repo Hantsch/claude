@@ -1,108 +1,84 @@
 /**
- * The tray tile is drawn, not loaded. `trayImage` used to pick between two shipped art folders
- * (`tray/` on a dark taskbar, `tray-light/` on a light one, §014 D2); the art is gone and the
- * tile is rendered per state and per physical size instead. Two things about that have to hold,
- * and both used to be somebody else's job:
- *
- *  - the tile still follows the OS taskbar theme, now by picking the colour set rather than the
- *    folder (§014 D4), and the per-theme cache key still keeps the two apart;
- *  - nothing reads a tray asset off disk any more, so a packaging mistake cannot blank the tray.
- *
- * Mirrors the mocking style of `test/unit/tray-icons.test.ts`: `fs` is faked so any stray read
- * is visible, and `nativeImage` hands back the bitmap it was given so the pixels can be checked.
+ * What `icon-assets.ts` hands to the OS: the window icon and the toast logo per status, read
+ * from `assets/icons` through `fs` (they live inside `app.asar` when packaged). Nothing is drawn
+ * here - the taskbar overlay is `overlay.ts` - and nothing tray-related is left.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const shouldUseDarkColors = { value: true };
-/** Every `assets/icons` path the module asked `fs` for. */
 const reads: string[] = [];
+let present = new Set<string>();
 
 vi.mock('electron', () => ({
-  app: { getAppPath: () => 'C:/app' },
-  nativeTheme: {
-    get shouldUseDarkColors() {
-      return shouldUseDarkColors.value;
-    },
-  },
+  app: { getAppPath: () => 'C:/app', isPackaged: true },
   nativeImage: {
-    createFromBuffer: (buffer: Buffer) => ({
-      isEmpty: () => false,
-      getSize: () => ({ width: 16, height: 16 }),
-      toBitmap: () => buffer,
-      data: buffer,
-    }),
-    createFromBitmap: (data: Buffer, size: { width: number; height: number }) => ({
-      isEmpty: () => false,
-      data,
-      size,
-    }),
+    createFromBuffer: (buffer: Buffer) => ({ isEmpty: () => buffer.length === 0, tag: buffer.toString() }),
   },
 }));
 
 vi.mock('node:fs', () => ({
   readFileSync: (path: string) => {
-    reads.push(path.replace(/\\/g, '/'));
-    throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    const normal = path.replace(/\\/g, '/');
+    reads.push(normal);
+    const name = normal.split('/').pop()!;
+    if (!present.has(name)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return Buffer.from(name);
   },
-  existsSync: () => false,
+  existsSync: (path: string) => present.has(path.replace(/\\/g, '/').split('/').pop()!),
 }));
 
-const { trayImage, trayPixelSize } = await import('../../src/main/icon-assets.ts');
-const { STATE_COLORS, LIGHT_STATE_COLORS } = await import('../../src/main/tray-icons.ts');
+const icons = await import('../../src/main/icon-assets.ts');
 
-/** Centre pixel of a rendered tile, un-premultiplied — for `done` that is the disc's own colour. */
-function centre(image: unknown, size: number): [number, number, number] {
-  const { data } = image as { data: Buffer };
-  const i = ((size / 2) * size + size / 2) * 4;
-  return [data[i + 2] ?? 0, data[i + 1] ?? 0, data[i] ?? 0];
-}
-
-describe('trayImage', () => {
+describe('icon-assets', () => {
   beforeEach(() => {
     reads.length = 0;
+    present = new Set(['app.png', 'app-done.png']);
   });
 
-  it('draws the tile instead of reading one off disk', () => {
-    shouldUseDarkColors.value = true;
-    const image = trayImage('working', 0, 16) as unknown as { size: { width: number } };
-    expect(reads, 'a tray asset was read from disk').toEqual([]);
-    expect(image.size.width).toBe(16);
-  });
-
-  it('uses the dark state colours on a dark taskbar and the light ones on a light taskbar', () => {
-    // Same icon and size for both cases on purpose: the theme is the only thing that differs,
-    // so a cache key that forgot it would serve the dark tile to the light taskbar and this
-    // would catch it.
-    shouldUseDarkColors.value = true;
-    expect(centre(trayImage('done', 0, 32), 32)).toEqual([
-      STATE_COLORS.done.r,
-      STATE_COLORS.done.g,
-      STATE_COLORS.done.b,
-    ]);
-
-    shouldUseDarkColors.value = false;
-    expect(centre(trayImage('done', 0, 32), 32)).toEqual([
-      LIGHT_STATE_COLORS.done.r,
-      LIGHT_STATE_COLORS.done.g,
-      LIGHT_STATE_COLORS.done.b,
+  it('no longer knows the tray', () => {
+    expect(Object.keys(icons).sort()).toEqual([
+      'APP_USER_MODEL_ID',
+      'appIcon',
+      'applyTaskbarIcon',
+      'devAppDetails',
+      'runAppUserModelId',
+      'toastIcon',
+      'toastIconUri',
     ]);
   });
-});
 
-describe('trayPixelSize', () => {
-  it('is the physical box the display gives the tray, not a shipped size', () => {
-    // 16 DIP × scaling. Nothing snaps to a set of on-disk sizes any more, so 125 % scaling gets
-    // its own 20 px tile and 150 % a 24 px one instead of the nearest file.
-    expect(trayPixelSize(1)).toBe(16);
-    expect(trayPixelSize(1.25)).toBe(20);
-    expect(trayPixelSize(1.5)).toBe(24);
-    expect(trayPixelSize(2)).toBe(32);
-    expect(trayPixelSize(1.75)).toBe(28);
+  it("a dev run never uses the installed app's ID: not for the process, not for the window", () => {
+    expect(icons.runAppUserModelId(true)).toBe(icons.APP_USER_MODEL_ID);
+    const dev = icons.runAppUserModelId(false);
+    expect(dev).not.toBe(icons.APP_USER_MODEL_ID);
+
+    // The window's ID is a third one: Electron's dev shortcut carries the process ID, and a
+    // shortcut with the window's ID would win over the icon and the name set here.
+    const details = icons.devAppDetails('C:/app', 'C:/electron.exe');
+    expect(details.appId).not.toBe(icons.APP_USER_MODEL_ID);
+    expect(details.appId).not.toBe(dev);
+    expect(details.appIconPath?.replace(/\\/g, '/')).toBe('C:/app/assets/icons/app.ico');
+    // Windows ignores the icon unless both of these come with it.
+    expect(details.relaunchCommand).toBe('"C:/electron.exe" "C:/app"');
+    expect(details.relaunchDisplayName).toBe('Scrum Control');
   });
 
-  it('falls back to the base size for a nonsense scale factor', () => {
-    expect(trayPixelSize(0)).toBe(16);
-    expect(trayPixelSize(-1)).toBe(16);
+  it('loads the window icon from assets/icons/app.png, once', () => {
+    const first = icons.appIcon() as unknown as { tag: string };
+    expect(first.tag).toBe('app.png');
+    expect(icons.appIcon()).toBe(first);
+    expect(reads.filter((p) => p.endsWith('/assets/icons/app.png'))).toHaveLength(1);
+  });
+
+  it('loads the toast logo named after the status, and is undefined when the art is missing', () => {
+    expect((icons.toastIcon('done') as unknown as { tag: string }).tag).toBe('app-done.png');
+    expect(icons.toastIcon('waiting')).toBeUndefined();
+  });
+
+  it('the toast URI points into app.asar.unpacked, where the shell can open it', () => {
+    const uri = icons.toastIconUri('done');
+    expect(uri).toMatch(/^file:\/\//);
+    expect(uri).toContain('app-done.png');
+    expect(icons.toastIconUri('waiting')).toBeNull();
   });
 });

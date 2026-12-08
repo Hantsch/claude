@@ -152,7 +152,7 @@ describe('toastActionFromArgv', () => {
 
   it('is null for an ordinary second start, so that keeps opening the window', () => {
     expect(toastActionFromArgv(['C:/app/ScrumControl.exe'])).toBeNull();
-    expect(toastActionFromArgv(['C:/app/ScrumControl.exe', '--show', 'sessions'])).toBeNull();
+    expect(toastActionFromArgv(['C:/app/ScrumControl.exe', '--show', 'inbox'])).toBeNull();
     expect(toastActionFromArgv([])).toBeNull();
   });
 });

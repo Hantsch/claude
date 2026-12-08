@@ -7,18 +7,18 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   IPC,
   type AppSettings,
-  type AppState,
   type CardActionResult,
-  type HistoryQuery,
   type HostRootInfo,
   type InboxLater,
   type ModelWindowStatus,
-  type NavigateTarget,
   type ProjectActionResult,
+  type ProjectDetail,
   type ProjectView,
   type RendererApi,
+  type RepoState,
   type ShortcutStatus,
   type UpdateStatus,
+  type WindowState,
 } from '../shared/ipc.ts';
 
 /** `payload` is typed by the `RendererApi` signature that calls this. */
@@ -29,46 +29,17 @@ function subscribe(channel: string, listener: (payload: never) => void): () => v
   return () => ipcRenderer.off(channel, wrapped);
 }
 
-const api: RendererApi & {
-  onNavigate(listener: (target: NavigateTarget) => void): () => void;
-  onDetailTarget(listener: (target: { sessionId: string }) => void): () => void;
-  setPopoverHeight(height: number): Promise<void>;
-  getPopoverPinned(): Promise<boolean>;
-  setPopoverPinned(pinned: boolean): Promise<boolean>;
-} = {
-  getState: () => ipcRenderer.invoke(IPC.getState) as Promise<AppState>,
-  getHistory: (query: HistoryQuery) => ipcRenderer.invoke(IPC.getHistory, query),
-  getDetail: (id) => ipcRenderer.invoke(IPC.getDetail, id),
+const api: RendererApi = {
+  getProjects: () => ipcRenderer.invoke(IPC.getProjects) as Promise<ProjectView[]>,
+  getRepository: () => ipcRenderer.invoke(IPC.getRepository) as Promise<RepoState>,
+  refreshRepository: () => ipcRenderer.invoke(IPC.refreshRepository) as Promise<RepoState>,
+  getProjectDetail: (key) => ipcRenderer.invoke(IPC.getProjectDetail, key) as Promise<ProjectDetail | null>,
+  focusProject: (key) => ipcRenderer.invoke(IPC.focusProject, key),
+  openInVsCode: (key) => ipcRenderer.invoke(IPC.openInVsCode, key) as Promise<ProjectActionResult>,
+  openProjectFolder: (key) => ipcRenderer.invoke(IPC.openProjectFolder, key) as Promise<ProjectActionResult>,
   focusSession: (id) => ipcRenderer.invoke(IPC.focusSession, id),
   acknowledge: (id) => ipcRenderer.invoke(IPC.acknowledge, id) as Promise<void>,
   acknowledgeAll: () => ipcRenderer.invoke(IPC.acknowledgeAll) as Promise<void>,
-  dismiss: (id) => ipcRenderer.invoke(IPC.dismiss, id) as Promise<void>,
-  dismissAll: () => ipcRenderer.invoke(IPC.dismissAll) as Promise<void>,
-  setSessionMuted: (id, muted) => ipcRenderer.invoke(IPC.setSessionMuted, id, muted) as Promise<void>,
-  getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<AppSettings>,
-  setSettings: (settings) => ipcRenderer.invoke(IPC.setSettings, settings),
-  resetSettings: () => ipcRenderer.invoke(IPC.resetSettings),
-  getShortcutStatus: () => ipcRenderer.invoke(IPC.getShortcutStatus) as Promise<ShortcutStatus>,
-  refresh: () => ipcRenderer.invoke(IPC.refresh) as Promise<void>,
-  reindexHistory: () => ipcRenderer.invoke(IPC.reindexHistory) as Promise<void>,
-  copyText: (text) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
-  revealPath: (path) => ipcRenderer.invoke(IPC.revealPath, path) as Promise<void>,
-  openMainWindow: (tab, sessionId) =>
-    ipcRenderer.invoke(IPC.openMainWindow, tab, sessionId) as Promise<void>,
-  openSessionDetail: (id) => ipcRenderer.invoke(IPC.openSessionDetail, id) as Promise<void>,
-  closeDetailWindow: () => ipcRenderer.invoke(IPC.closeDetailWindow) as Promise<void>,
-  closePopover: () => ipcRenderer.invoke(IPC.closePopover) as Promise<void>,
-  diagnostics: () => ipcRenderer.invoke(IPC.diagnostics),
-  quit: () => ipcRenderer.invoke(IPC.quit) as Promise<void>,
-  refreshModelWindows: () =>
-    ipcRenderer.invoke(IPC.refreshModelWindows) as Promise<ModelWindowStatus | null>,
-  refreshUpdateCheck: () =>
-    ipcRenderer.invoke(IPC.refreshUpdateCheck) as Promise<UpdateStatus | null>,
-  installUpdate: () => ipcRenderer.invoke(IPC.installUpdate) as Promise<boolean>,
-  getProjects: () => ipcRenderer.invoke(IPC.getProjects) as Promise<ProjectView[]>,
-  focusProject: (key) => ipcRenderer.invoke(IPC.focusProject, key),
-  openProjectFolder: (key) => ipcRenderer.invoke(IPC.openProjectFolder, key) as Promise<ProjectActionResult>,
-  getHostRoots: () => ipcRenderer.invoke(IPC.getHostRoots) as Promise<HostRootInfo[]>,
   answerCard: (projectKey, cardId, reply) =>
     ipcRenderer.invoke(IPC.answerCard, projectKey, cardId, reply) as Promise<CardActionResult>,
   reopenCard: (projectKey, cardId) =>
@@ -82,20 +53,35 @@ const api: RendererApi & {
     ipcRenderer.invoke(IPC.getCardEvidence, projectKey, cardId, index) as Promise<string | null>,
   openCardEvidence: (projectKey, cardId, index) =>
     ipcRenderer.invoke(IPC.openCardEvidence, projectKey, cardId, index) as Promise<CardActionResult>,
-  onInboxLaterChanged: (listener) => subscribe(IPC.inboxLaterChanged, listener as (payload: never) => void),
+  getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<AppSettings>,
+  setSettings: (settings) => ipcRenderer.invoke(IPC.setSettings, settings),
+  resetSettings: () => ipcRenderer.invoke(IPC.resetSettings),
+  getShortcutStatus: () => ipcRenderer.invoke(IPC.getShortcutStatus) as Promise<ShortcutStatus>,
+  pickFolder: () => ipcRenderer.invoke(IPC.pickFolder) as Promise<string | null>,
+  diagnostics: () => ipcRenderer.invoke(IPC.diagnostics),
+  getHostRoots: () => ipcRenderer.invoke(IPC.getHostRoots) as Promise<HostRootInfo[]>,
+  refreshModelWindows: () =>
+    ipcRenderer.invoke(IPC.refreshModelWindows) as Promise<ModelWindowStatus | null>,
+  refreshUpdateCheck: () =>
+    ipcRenderer.invoke(IPC.refreshUpdateCheck) as Promise<UpdateStatus | null>,
+  installUpdate: () => ipcRenderer.invoke(IPC.installUpdate) as Promise<boolean>,
+  refresh: () => ipcRenderer.invoke(IPC.refresh) as Promise<void>,
+  copyText: (text) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
+  quit: () => ipcRenderer.invoke(IPC.quit) as Promise<void>,
+  windowMinimize: () => ipcRenderer.invoke(IPC.windowMinimize) as Promise<void>,
+  windowToggleMaximize: () => ipcRenderer.invoke(IPC.windowToggleMaximize) as Promise<void>,
+  windowClose: () => ipcRenderer.invoke(IPC.windowClose) as Promise<void>,
+  getWindowState: () => ipcRenderer.invoke(IPC.getWindowState) as Promise<WindowState>,
   onProjectsChanged: (listener) => subscribe(IPC.projectsChanged, listener as (payload: never) => void),
-  onStateChanged: (listener) => subscribe(IPC.stateChanged, listener as (payload: never) => void),
-  onHistoryChanged: (listener) => subscribe(IPC.historyChanged, listener as (payload: never) => void),
+  onRepositoryChanged: (listener) => subscribe(IPC.repositoryChanged, listener as (payload: never) => void),
+  onInboxLaterChanged: (listener) => subscribe(IPC.inboxLaterChanged, listener as (payload: never) => void),
   onSettingsChanged: (listener) => subscribe(IPC.settingsChanged, listener as (payload: never) => void),
   onShortcutStatusChanged: (listener) =>
     subscribe(IPC.shortcutStatusChanged, listener as (payload: never) => void),
   onUpdateStatusChanged: (listener) =>
     subscribe(IPC.updateStatusChanged, listener as (payload: never) => void),
-  onNavigate: (listener) => subscribe('cc:navigate', listener as (payload: never) => void),
-  onDetailTarget: (listener) => subscribe('cc:detail-target', listener as (payload: never) => void),
-  setPopoverHeight: (height) => ipcRenderer.invoke('cc:popover-height', height) as Promise<void>,
-  getPopoverPinned: () => ipcRenderer.invoke('cc:popover-pinned') as Promise<boolean>,
-  setPopoverPinned: (pinned) => ipcRenderer.invoke('cc:popover-pin', pinned) as Promise<boolean>,
+  onWindowStateChanged: (listener) => subscribe(IPC.windowStateChanged, listener as (payload: never) => void),
+  onNavigate: (listener) => subscribe(IPC.navigate, listener as (payload: never) => void),
 };
 
 contextBridge.exposeInMainWorld('claudeControl', api);

@@ -1,0 +1,612 @@
+/* The Settings view. Builds on the shared vocabulary in ui.css (card, field-row, switch, btn,
+   chip, kbd); everything here is prefixed `st-` and only adds what Settings alone needs. */
+
+/* ---------------------------------------------------------------- layout */
+
+/* The section list on the left, the cards on the right (at most 760px wide). */
+.st-layout {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 760px);
+  gap: var(--sp-5);
+  align-items: start;
+}
+
+/* The section list stays in view while the cards scroll. */
+.st-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-nav-item {
+  position: relative;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  text-align: left;
+}
+
+/* The section in view: a brand bar on the left and a raised ground. */
+.st-nav-item.on {
+  background: var(--bg-active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.st-nav-item.on::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--brand-grad);
+}
+
+.st-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding-bottom: var(--sp-6);
+}
+
+/* A section's cards, so a click in the list lands with a little air above the title. */
+.st-card {
+  scroll-margin-top: var(--sp-2);
+}
+
+/* The quiet confirmation in the header: always takes its room, only fades in. */
+.st-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 64px;
+  color: var(--status-done);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.st-saved.on {
+  opacity: 1;
+}
+
+/* ------------------------------------------------------------ card parts */
+
+/* Title and the one line that says what the section is for. */
+.st-card-head {
+  padding: var(--sp-4) var(--sp-4) var(--sp-1);
+}
+
+.st-card-title {
+  margin: 0;
+  font: 600 var(--fs-lg) / 1.3 var(--font-display);
+}
+
+.st-card-lead {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+/* The rows of a card, inset on both sides so labels and controls share their edges. */
+.st-rows {
+  padding: var(--sp-1) var(--sp-4) var(--sp-2);
+}
+
+/* A row: its text shrinks, its control keeps its size and hugs the right edge. */
+.st-row {
+  min-height: 52px;
+}
+
+.st-row .field-hint {
+  max-width: 80ch;
+  line-height: 1.45;
+}
+
+/* A row whose text can grow (a result, a warning): the control stays on the first line. */
+.st-row.top {
+  align-items: flex-start;
+}
+
+.st-row.top > .field-control {
+  min-height: 28px;
+}
+
+/* A row whose master switch is off. */
+.st-row.dimmed > .field-text {
+  opacity: 0.55;
+}
+
+/* Warnings: amber is "needs you" (a shortcut that does not work), red is a failure. */
+.st-card .st-row .st-warn {
+  color: var(--status-waiting);
+}
+
+.st-bad {
+  color: var(--band-red);
+}
+
+.st-card .st-row .st-result {
+  color: var(--text-dim);
+}
+
+/* A root's scan error outranks the dim tone of its status line. */
+.st-root-status.st-bad {
+  color: var(--band-red);
+}
+
+/* A short explanation under rows, in the dim tone. */
+.st-note {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- fields */
+
+/* A number with its unit beside it. */
+.st-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-num input {
+  width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-unit {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+/* A text field that takes the room of a path. */
+.st-wide {
+  width: 280px;
+}
+
+/* ------------------------------------------------------------- updates */
+
+/* The state of the updater: dot, name and state in words left, buttons right, the bar below. */
+.st-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-3);
+  margin: var(--sp-2) 0 var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+  position: relative;
+}
+
+.st-status[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--status-done) 35%, var(--border));
+}
+
+.st-status[data-tone='bad'] {
+  border-color: color-mix(in srgb, var(--band-red) 45%, var(--border));
+}
+
+.st-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--status-ended);
+}
+
+.st-status-title {
+  font: 600 var(--fs-md) / 1.3 var(--font-display);
+}
+
+.st-status-line {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.st-state.ok {
+  color: var(--status-done);
+}
+
+.st-state.bad {
+  color: var(--band-red);
+}
+
+.st-state.info {
+  color: var(--accent);
+}
+
+.st-status-detail {
+  color: var(--text-faint);
+}
+
+.st-status-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* The download bar: a strip along the foot of the block, so it takes no room of its own. */
+.st-status-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.st-status-bar .progress,
+.st-status-bar .progress-fill {
+  height: 3px;
+  border-radius: 0;
+}
+
+/* ------------------------------------------------------------- shortcut */
+
+/* The recorder: a button that shows the combination as key caps and listens while focused. */
+.st-recorder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 168px;
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.st-recorder .kbd {
+  height: 20px;
+  min-width: 22px;
+  font-size: 11px;
+}
+
+.st-recorder.recording {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+
+.st-recorder-hint {
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.st-recorder-none {
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+/* -------------------------------------------------------------- folders */
+
+.st-roots {
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-root {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 52px;
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-root:first-child {
+  border-top: 0;
+}
+
+.st-root-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+
+.st-root-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-root-path {
+  font-size: var(--fs-md);
+}
+
+.st-root-status {
+  margin-top: 1px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* While no folder is configured: the folders the open projects live in, one click each. */
+.st-suggest {
+  margin: var(--sp-2) 0;
+  padding: var(--sp-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
+.st-suggest-lead {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.st-suggest-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.st-suggestion {
+  max-width: 100%;
+  font-size: var(--fs-sm);
+}
+
+.st-suggestion .mono {
+  font-size: var(--fs-sm);
+}
+
+/* Add folder on the left, the way on to the Projects view on the right. */
+.st-folders-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--sp-3);
+}
+
+/* A button that reads as a link. */
+.st-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  border: 0;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.st-link:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+/* -------------------------------------------------------- notifications */
+
+.st-events {
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-events.dimmed .st-toggles,
+.st-events.dimmed .st-subhead {
+  opacity: 0.55;
+}
+
+.st-subhead {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-dim);
+  font: 600 var(--fs-xs) / 1.3 var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The seven sprint toggles in two columns. */
+.st-toggles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: var(--sp-6);
+}
+
+.st-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 36px;
+  border-bottom: 1px solid var(--row-divider);
+  font-size: var(--fs-md);
+}
+
+/* ------------------------------------------------------------- advanced */
+
+/* The summary is the card head; the chevron turns when the card opens. */
+.st-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-4);
+  list-style: none;
+  cursor: pointer;
+}
+
+.st-summary::-webkit-details-marker {
+  display: none;
+}
+
+.st-summary-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-chevron {
+  flex: none;
+  color: var(--text-dim);
+  transition: transform var(--ease);
+}
+
+.st-advanced[open] .st-chevron {
+  transform: rotate(180deg);
+}
+
+.st-advanced[open] > .st-summary {
+  padding-bottom: var(--sp-1);
+}
+
+.st-summary:hover .st-chevron {
+  color: var(--text);
+}
+
+.st-summary:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
+}
+
+/* A row that holds a whole grid instead of one control. */
+.st-block {
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-block .field-label {
+  font-size: var(--fs-md);
+}
+
+.st-block .field-hint {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* The per-tool budgets: name left, number right, three columns. */
+.st-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2) var(--sp-5);
+  margin-top: var(--sp-3);
+}
+
+.st-tool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.st-tool .st-num input {
+  width: 60px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* ---------------------------------------------------------------- about */
+
+/* Diagnostics: a key column and a value column. */
+.st-kv {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.st-kv dt,
+.st-kv dd {
+  margin: 0;
+  padding: 7px 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-kv dt:first-of-type,
+.st-kv dt:first-of-type + dd {
+  border-top: 0;
+}
+
+.st-kv dt {
+  color: var(--text-dim);
+}
+
+.st-kv dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.st-kv-root {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.st-kv-root + .st-kv-root {
+  margin-top: 4px;
+}
+
+/* What the app writes and sends, in plain words. */
+.st-privacy {
+  display: flex;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.st-privacy p {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  user-select: text;
+}
+
+.st-privacy-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--status-done) 16%, transparent);
+  color: var(--status-done);
+}
+
+/* A narrow window: a slimmer section list and recorder leave the hints their two lines. */
+@media (max-width: 1100px) {
+  .st-layout {
+    grid-template-columns: 132px minmax(0, 760px);
+    gap: var(--sp-4);
+  }
+
+  .st-recorder {
+    min-width: 124px;
+  }
+
+  .st-wide {
+    width: 220px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-saved,
+  .st-chevron {
+    transition: none;
+  }
+}

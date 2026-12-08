@@ -1,0 +1,830 @@
+/* The Projects view and the project page. Everything here is prefixed `rp-`; the shared
+   vocabulary (card, btn, chip, pill, stat, seg, search, progress, empty-state) is in ui.css.
+   Amber (--status-waiting) appears only where something needs the owner. */
+
+/* ------------------------------------------------------------------- hub */
+
+/* A group of tiles under its heading: the folder the projects were found in. */
+.rp-group {
+  margin-bottom: var(--sp-6);
+}
+
+.rp-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  color: var(--text-dim);
+  font: 600 var(--fs-xs) / 1.3 var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The tile grid: columns of at least 300px that share the width. */
+.rp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The count inside a segmented-filter button. */
+.rp-count {
+  margin-left: 2px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.seg button.on .rp-count {
+  color: var(--text-dim);
+}
+
+/* One project: the tile button fills it, the quick actions float over its top right corner. */
+.rp-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.rp-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px 14px;
+  color: var(--text);
+  text-align: left;
+}
+
+.rp-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rp-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 60px;
+}
+
+.rp-name {
+  font: 600 14px / 1.3 var(--font-display);
+}
+
+/* A project with nothing open on it: a quiet ring where the live dot would be. */
+.rp-dot.off {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--status-ended);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+
+.rp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.rp-where {
+  display: block;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-where svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+.rp-parent {
+  margin-left: 2px;
+}
+
+.rp-band {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.rp-bad {
+  color: var(--band-red);
+}
+
+.rp-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rp-prog-text {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.rp-prog-text > :first-child {
+  flex: none;
+}
+
+.rp-prog-text > :last-child {
+  min-width: 0;
+  text-align: right;
+}
+
+/* The counts at the foot of a tile, separated from the body by a hairline. */
+.rp-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--row-divider);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-foot > .rp-right {
+  text-align: right;
+}
+
+.rp-faint {
+  color: var(--text-faint);
+}
+
+.rp-amber {
+  color: var(--status-waiting);
+  font-weight: 600;
+}
+
+/* Quick actions: invisible until the tile is hovered or holds focus; they never move the content. */
+.rp-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--ease);
+}
+
+.rp-tile:hover .rp-actions,
+.rp-tile:focus-within .rp-actions {
+  opacity: 1;
+}
+
+.rp-actions .icon-btn {
+  width: 26px;
+  height: 26px;
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+
+.rp-actions .icon-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  color: var(--accent);
+}
+
+/* A note under the header: a confirmation, or the message of a failed action. */
+.rp-flash {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: calc(var(--sp-2) * -1) 0 var(--sp-3);
+  color: var(--status-done);
+  font-size: var(--fs-sm);
+}
+
+.rp-flash.bad {
+  color: var(--band-red);
+}
+
+.rp-flash.inline {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* A quiet warning line: a folder that could not be read. */
+.rp-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: var(--sp-3);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-warning svg {
+  flex: none;
+  color: var(--band-yellow);
+}
+
+/* Offered above the tiles while no folder is configured but projects are open. */
+.rp-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.rp-banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-banner-text strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.rp-banner-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* A suggested folder as one button: path, then the number of open projects in it. */
+.rp-suggest {
+  max-width: 360px;
+}
+
+.rp-suggest .ellipsis {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.rp-inline-error {
+  flex-basis: 100%;
+  color: var(--band-red);
+  font-size: var(--fs-sm);
+}
+
+/* ------------------------------------------------------------------ page */
+
+/* The folder path under the title: click copies it. */
+.rp-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.rp-path:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
+.rp-path svg {
+  flex: none;
+}
+
+/* The line of chips under the header; a confirmation sits at its right end. */
+.rp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: 22px;
+  margin: calc(var(--sp-3) * -1) 0 var(--sp-4);
+}
+
+.rp-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rp-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+/* The six figures: one row wide, two rows of three when the window is narrower. */
+.rp-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+/* Now and Waiting on you side by side: the two things that decide what to do next. */
+.rp-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+/*
+ * Roadmap and sprints on the left, the stories beside them. The second row takes the height a
+ * long stories table adds, so the sprints follow the roadmap instead of drifting down.
+ */
+.rp-cols {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'road stories'
+    'sprints stories';
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.rp-roadmap {
+  grid-area: road;
+}
+
+.rp-stories {
+  grid-area: stories;
+}
+
+.rp-sprints {
+  grid-area: sprints;
+}
+
+.rp-page > .rp-section {
+  margin-top: var(--sp-4);
+}
+
+@media (max-width: 1179px) {
+  .rp-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .rp-top-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rp-cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      'road'
+      'stories'
+      'sprints';
+  }
+}
+
+.rp-section .card-head {
+  min-height: 28px;
+}
+
+.rp-aside {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.rp-section .card-body {
+  min-width: 0;
+}
+
+.rp-label {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rp-faint .rp-label,
+h3.rp-label {
+  margin: 0;
+}
+
+.rp-quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-dim);
+}
+
+.rp-quiet svg {
+  flex: none;
+  color: var(--status-done);
+}
+
+.rp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.rp-line:last-child {
+  margin-bottom: 0;
+}
+
+.rp-line .chip {
+  flex: none;
+}
+
+.rp-line .rp-label {
+  flex: none;
+  min-width: 64px;
+}
+
+.rp-next {
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+}
+
+.rp-sectionfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+/* ---------------------------------------------------------- waiting list */
+
+.rp-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card as one clickable row: kind, title with what it holds, age. */
+.rp-card-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  text-align: left;
+}
+
+.rp-card-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.rp-card-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.rp-card-row.later {
+  opacity: var(--muted-opacity);
+}
+
+.rp-card-row > svg {
+  color: var(--text-faint);
+}
+
+.rp-card-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rp-card-text > span {
+  display: block;
+  min-width: 0;
+}
+
+.rp-holds {
+  color: var(--status-waiting);
+  font-size: var(--fs-xs);
+}
+
+.rp-card-age {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* --------------------------------------------------------------- roadmap */
+
+.rp-phase {
+  margin: 0 0 var(--sp-3);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.rp-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A milestone: marker on the line, then id, name, its sprints and its note. */
+.rp-ms {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: var(--sp-3);
+}
+
+.rp-ms:last-child {
+  padding-bottom: 0;
+}
+
+.rp-ms:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 22px;
+  bottom: 2px;
+  left: 9px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.rp-ms.done:not(:last-child)::before {
+  background: color-mix(in srgb, var(--status-done) 55%, var(--border));
+}
+
+.rp-ms-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
+
+.rp-ms.done .rp-ms-mark {
+  border-color: var(--status-done);
+  background: var(--status-done);
+  color: var(--bg);
+}
+
+.rp-ms.current .rp-ms-mark {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.rp-ms.current .rp-ms-mark::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.rp-ms-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.rp-ms-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rp-ms-id {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+.rp-ms-name {
+  color: var(--text);
+}
+
+.rp-ms.done .rp-ms-name {
+  color: var(--text-dim);
+}
+
+.rp-ms.current .rp-ms-name {
+  font-weight: 600;
+}
+
+.rp-now-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.rp-ms-sprints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* A small id tag: a sprint, a milestone or a story. `.done` for a finished story. */
+.rp-mini {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+.rp-mini.done {
+  border-color: color-mix(in srgb, var(--status-done) 45%, var(--border));
+  color: var(--status-done);
+}
+
+.rp-ms-note {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.rp-topics {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--row-divider);
+}
+
+.rp-topics ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+/* ---------------------------------------------------------------- stories */
+
+/* The story table: one grid for the header and every row, so the columns line up. */
+.rp-table {
+  margin: 0 calc(var(--sp-2) * -1);
+}
+
+.rp-tr {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 88px 52px 88px 96px;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px var(--sp-2);
+  border-top: 1px solid var(--row-divider);
+  border-radius: 6px;
+  font-size: var(--fs-sm);
+}
+
+.rp-tr:not(.rp-th):hover {
+  background: var(--bg-hover);
+}
+
+.rp-th {
+  min-height: 24px;
+  border-top: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rp-id {
+  color: var(--text-dim);
+}
+
+.rp-debt {
+  color: var(--text-dim);
+}
+
+.rp-deliv {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
+.rp-deliv .progress {
+  flex: none;
+  width: 36px;
+}
+
+.rp-tr .chip {
+  max-width: 100%;
+}
+
+/* ---------------------------------------------------------------- sprints */
+
+.rp-sprint-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rp-sprint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.rp-sprint:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.rp-sprint-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-sprint-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-xs);
+}
+
+/* ---------------------------------------------------------------- loading */
+
+/* Placeholder lines while a section's data is on its way. */
+.rp-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.rp-skel span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--bg-active);
+  animation: rp-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes rp-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* The `/` shortcut hint inside the search field, gone once something is typed. */
+.search .kbd.rp-slash {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}

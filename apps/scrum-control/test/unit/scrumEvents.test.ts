@@ -4,6 +4,7 @@ import {
   filterByToggles,
   projectNameOf,
   scrumEvents,
+  scrumToastsToShow,
 } from '../../src/core/scrum/events.ts';
 import { createFsReader } from '../../src/core/scrum/reader.ts';
 import { scan } from '../../src/core/scrum/parser.ts';
@@ -227,6 +228,15 @@ describe('toggles', () => {
     expect(kinds(filterByToggles(all, { storyDone: true }))).toEqual(['storyDone', 'sprintReview']);
     expect(kinds(filterByToggles(all, { sprintReview: false }))).toEqual([]);
     expect(kinds(filterByToggles(all, { ...DEFAULT_SCRUM_NOTIFICATIONS, storyDone: true, sprintReview: false }))).toEqual(['storyDone']);
+  });
+
+  it('the master switch silences every scrum toast, whatever the toggles say', async () => {
+    const before = await summaryOf('building');
+    const after = clone(before);
+    if (after.sprint !== null) after.sprint.phase = 'review';
+    const toggled = filterByToggles(scrumEvents(...maps(before, after)), DEFAULT_SCRUM_NOTIFICATIONS);
+    expect(kinds([...scrumToastsToShow(toggled, { enabled: true })])).toEqual(['sprintReview']);
+    expect(scrumToastsToShow(toggled, { enabled: false })).toEqual([]);
   });
 
   it('names a project by its folder, for Windows and WSL paths alike', () => {

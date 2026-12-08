@@ -1,8 +1,9 @@
 # scrum-control — project rules
 
-Windows tray app: an overview of ai-scrum sprints and Claude Code sessions across projects, and
-the inbox for the cards that wait on the user. A fork of claude-control 1.1.1. The spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution
-flow are in [CONTRIBUTING.md](CONTRIBUTING.md). Run every command from `apps/scrum-control`.
+Windows desktop app (a window in the taskbar): the control for ai-scrum projects across the
+owner's development folders - what runs, what needs the owner, each project's roadmap, stories and
+sprints - and the inbox for the cards that wait on the user. A fork of claude-control 1.1.1. The
+spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution flow are in [CONTRIBUTING.md](CONTRIBUTING.md). Run every command from `apps/scrum-control`.
 
 ## Test lanes
 
@@ -34,12 +35,15 @@ possible, record it as a story or follow-up and name it in the commit message.
   the lines under `## Answer` of a file in the project's cards folder (CONCEPT §11). Only
   `src/main/cards.ts` does it, for a card named by project and id, after reading the file again.
   The app never edits code, stories or any other project file, never runs a workflow step or a
-  git command, and never writes into Claude Code's state. `core/` opens no file for writing.
+  git command, never types into a session, and never writes into Claude Code's state. The only
+  program it starts is VS Code, on a project folder, from `src/main/vscode.ts`, without a shell. `core/` opens no file for writing.
   `test/unit/boundaries.test.ts` pins all of it; a second writer has to be argued for there.
 - **Identity.** Nothing the app writes may collide with claude-control (data dir, AppUserModelId,
   toast scheme, autostart entry, update stage) — see CONCEPT §1. Fixture paths that merely
   contain `claude-control` as a folder name are test data, not identity.
-- **Network.** No outbound requests by default. The opt-in exact-context-window lookup and the
-  opt-in self-update check are the only two exceptions (CONCEPT §10).
+- **Network.** The self-update check (on by default, can be turned off in Settings) and the
+  opt-in exact-context-window lookup are the only two requests that ever go out (CONCEPT §10).
+- **A project is named by its key.** The renderer never sends a filesystem path to main; main
+  resolves a key in its own lists (the active projects, then the repository folders).
 - **`core/` never imports Electron.** Electron lives in `src/main/`; the renderer is a pure view.
 - **Line endings.** The app is pinned to LF by `.gitattributes`.

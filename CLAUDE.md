@@ -9,7 +9,7 @@ A public plugin marketplace for Claude Code. The marketplace content has no buil
 product is markdown (commands, agents, templates) plus two JSON manifests, and the PowerShell
 scripts in [scripts/](scripts/) only validate and release that content. The one exception to
 "no application" lives apart in [apps/scrum-control/](apps/scrum-control/): **Scrum Control**, a
-standalone Windows tray app (Electron, NSIS installer) with its own `CLAUDE.md`, its own test lanes
+standalone Windows desktop app (Electron, NSIS installer) with its own `CLAUDE.md`, its own test lanes
 and its own releases (`scrum-control-v*` tags). Nothing under `plugins/` depends on it, and the
 plugin tooling ignores it.
 
@@ -32,7 +32,7 @@ plugins/<name>/
   README.md                       at a glance, for the user: what, when, how
   REFERENCE.md                    the details behind the README (optional)
   CHANGELOG.md
-apps/scrum-control/               the Scrum Control tray app: its own CLAUDE.md, package.json,
+apps/scrum-control/               the Scrum Control desktop app: its own CLAUDE.md, package.json,
                                   scripts/*.ps1 (release lane) and CHANGELOG.md; imports
                                   plugins/scrum-cockpit/hooks/scan.ts
 scripts/*.ps1                     validate, plan-release, release, ci-release (the plugins)

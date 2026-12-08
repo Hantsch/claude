@@ -1,35 +1,40 @@
 /**
  * IPC handlers (§3). The renderer asks; main answers with finished view models. Nothing
- * here accepts a path or a command from the renderer that would let it read arbitrary
- * files — `revealPath` is restricted to paths the renderer was given in the first place, and a
- * card is named by its project and its id, never by a path (CONCEPT §11).
+ * here accepts a path or a command from the renderer: a project is named by its key and
+ * resolved in main's own lists (`projectOf`: the active projects first, then the repository), a
+ * card by its project key and its id, evidence by its place in the card's list (CONCEPT §11).
+ * The one path that crosses is the one `pickFolder` returns.
  */
 
-import { BrowserWindow, app, clipboard, ipcMain, shell } from 'electron';
+import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron';
 import type { WindowSource } from '../core/context/windowSource.ts';
 import type { UpdateService } from '../core/updates/updateService.ts';
 import type { ControlEngine } from '../core/engine.ts';
 import type { HostRoot } from '../core/hosts/roots.ts';
 import type { ProjectsService } from '../core/projects/service.ts';
-import type { HistoryQuery, SessionId } from '../core/model/types.ts';
+import type { RepositoryService } from '../core/repository/service.ts';
+import type { SessionId } from '../core/model/types.ts';
 import { answerCard, evidenceFile, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
 import { inboxKey, type InboxStore } from './inboxStore.ts';
 import {
   IPC,
-  type AppState,
   type CardActionResult,
   type DiagnosticsInfo,
   type FocusResult,
   type HostRootInfo,
   type InboxLater,
   type ProjectActionResult,
+  type ProjectDetail,
+  type RepoState,
   type ScrumCard,
+  type WindowState,
 } from '../shared/ipc.ts';
 import type { WindowFocuser } from './focus/focuser.ts';
 import type { SettingsStore } from './settings.ts';
 import type { ShortcutManager } from './shortcuts.ts';
 import type { ProtocolRegistration } from './toast-protocol.ts';
-import type { MainTab, WindowManager } from './windows.ts';
+import { launchVsCode } from './vscode.ts';
+import type { WindowManager } from './windows.ts';
 
 export interface IpcDeps {
   engine: ControlEngine;
@@ -39,7 +44,6 @@ export interface IpcDeps {
   shortcutManager: ShortcutManager;
   claudeDir: string;
   adapterId: string;
-  state: () => AppState;
   focusSession: (id: SessionId) => Promise<FocusResult>;
   quit: () => void;
   protocolRegistration: ProtocolRegistration;
@@ -47,20 +51,42 @@ export interface IpcDeps {
   windowSource: WindowSource | null;
   /** Null unless this is a packaged Windows install — no update is possible otherwise. */
   updater: UpdateService | null;
+  /** The active projects: an open VS Code window or a live session. */
   projects: ProjectsService;
+  /** The projects of the configured repository folders. */
+  repository: RepositoryService;
   /** The Claude state roots in use right now, Windows first. */
   hostRoots: () => HostRoot[];
   focusProject: (key: string) => Promise<FocusResult>;
   /** The cards snoozed with "Later". */
   inbox: InboxStore;
+  /** Called after the snoozed cards changed, so the taskbar count can follow. */
+  onInboxChanged?: () => void;
+}
+
+/** A project as the handlers see it, whichever list it came from. */
+interface KnownProject {
+  key: string;
+  path: string;
+  name: string;
+  /** A VS Code window is open on it: only an active project has one. */
+  hasWindow: boolean;
+  cards: ScrumCard[];
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  ipcMain.handle(IPC.getState, () => deps.state());
-
-  ipcMain.handle(IPC.getHistory, (_event, query: HistoryQuery) => deps.engine.listHistory(query ?? {}));
-
-  ipcMain.handle(IPC.getDetail, async (_event, id: SessionId) => deps.engine.getDetail(id));
+  // The one lookup of a project key: the active projects first (their state is the watched one),
+  // then the repository. The renderer only ever names a project by this key.
+  const projectOf = (key: unknown): KnownProject | undefined => {
+    if (typeof key !== 'string') return undefined;
+    const active = deps.projects.getProject(key);
+    if (active) {
+      return { key: active.key, path: active.path, name: active.name, hasWindow: active.hasWindow, cards: active.scrum?.cards ?? [] };
+    }
+    const repo = deps.repository.getProject(key);
+    if (repo) return { key: repo.key, path: repo.path, name: repo.name, hasWindow: false, cards: repo.scrum?.cards ?? [] };
+    return undefined;
+  };
 
   ipcMain.handle(IPC.focusSession, async (_event, id: SessionId) => deps.focusSession(id));
 
@@ -72,43 +98,70 @@ export function registerIpc(deps: IpcDeps): void {
     deps.engine.acknowledgeAll();
   });
 
-  ipcMain.handle(IPC.dismiss, (_event, id: SessionId) => {
-    deps.engine.dismiss(id);
-  });
-
-  ipcMain.handle(IPC.dismissAll, () => {
-    deps.engine.dismissAll();
-  });
-
-  ipcMain.handle(IPC.setSessionMuted, (_event, id: SessionId, muted: boolean) => {
-    deps.engine.setMuted(id, muted === true);
-  });
-
   ipcMain.handle(IPC.getProjects, () => deps.projects.getProjects());
 
-  ipcMain.handle(IPC.focusProject, async (_event, key: unknown) => {
-    if (typeof key !== 'string') return noProjectResult();
-    return deps.focusProject(key);
+  ipcMain.handle(IPC.getRepository, (): RepoState => deps.repository.getState());
+
+  ipcMain.handle(IPC.refreshRepository, (): Promise<RepoState> => deps.repository.refresh());
+
+  // A fresh read of the folder main knows under this key; the renderer never names the folder.
+  ipcMain.handle(IPC.getProjectDetail, async (_event, key: unknown): Promise<ProjectDetail | null> => {
+    const project = projectOf(key);
+    return project ? deps.repository.describe(project.path) : null;
   });
 
-  // The path comes from our own project list, never from the renderer: it only names the project.
+  ipcMain.handle(IPC.focusProject, async (_event, key: unknown) => {
+    const project = projectOf(key);
+    return project ? deps.focusProject(project.key) : noProjectResult();
+  });
+
+  // The window when there is one, else VS Code started on the folder.
+  ipcMain.handle(IPC.openInVsCode, async (_event, key: unknown): Promise<ProjectActionResult> => {
+    const project = projectOf(key);
+    if (!project) return { ok: false, message: 'That project is no longer shown.' };
+    if (project.hasWindow) {
+      const focus = await deps.focusProject(project.key);
+      if (focus.ok) return { ok: true, message: focus.message };
+    }
+    return launchVsCode(project.path);
+  });
+
   ipcMain.handle(IPC.openProjectFolder, async (_event, key: unknown): Promise<ProjectActionResult> => {
-    const project = typeof key === 'string' ? deps.projects.getProject(key) : undefined;
+    const project = projectOf(key);
     if (!project) return { ok: false, message: 'That project is no longer shown.' };
     const failure = await shell.openPath(project.path);
     return failure === '' ? { ok: true, message: `Opened ${project.path}` } : { ok: false, message: failure };
   });
 
-  // --- Cards (CONCEPT §11). A card is found in our own project list by project key and card
+  // A native folder dialog: the one place a path comes from the user, and it goes back to the
+  // renderer, never the other way.
+  ipcMain.handle(IPC.pickFolder, async (): Promise<string | null> => {
+    const options = { title: 'Choose a folder with projects', properties: ['openDirectory' as const] };
+    const parent = deps.windows.getMain();
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return result.canceled || result.filePaths.length === 0 ? null : (result.filePaths[0] ?? null);
+  });
+
+  // --- Cards (CONCEPT §11). A card is found in our own project lists by project key and card
   // id; the renderer never supplies a path. ---
 
-  const cardOf = (key: unknown, id: unknown): { target: CardTarget; card: ScrumCard; projectKey: string } | null => {
-    const project = typeof key === 'string' ? deps.projects.getProject(key) : undefined;
-    const card = project?.scrum?.cards.find((candidate) => candidate.id === id);
+  const cardOf = (key: unknown, id: unknown): { target: CardTarget; card: ScrumCard; projectKey: string; hasWindow: boolean } | null => {
+    const project = projectOf(key);
+    const card = project?.cards.find((candidate) => candidate.id === id);
     if (project === undefined || card === undefined) return null;
-    return { target: { projectPath: project.path, cardPath: card.path, cardId: card.id }, card, projectKey: project.key };
+    return {
+      target: { projectPath: project.path, cardPath: card.path, cardId: card.id },
+      card,
+      projectKey: project.key,
+      hasWindow: project.hasWindow,
+    };
   };
   const noCard: CardActionResult = { ok: false, message: 'That card is no longer shown.' };
+
+  // Re-read at once, also after a refusal: the card on screen was stale then.
+  const rereadProject = async (path: string): Promise<void> => {
+    await Promise.all([deps.projects.refreshProject(path), deps.repository.refreshProject(path)]);
+  };
 
   ipcMain.handle(IPC.answerCard, async (_event, key: unknown, id: unknown, raw: unknown): Promise<CardActionResult> => {
     const found = cardOf(key, id);
@@ -116,8 +169,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (found === null) return noCard;
     if (reply === null) return { ok: false, message: 'Nothing to write: the answer is empty or too long.' };
     const result = await answerCard(found.target, reply);
-    // Re-read at once, also after a refusal: the card on screen was stale then.
-    await deps.projects.refreshProject(found.target.projectPath);
+    await rereadProject(found.target.projectPath);
     return result;
   });
 
@@ -125,23 +177,32 @@ export function registerIpc(deps: IpcDeps): void {
     const found = cardOf(key, id);
     if (found === null) return noCard;
     const result = await reopenCard(found.target);
-    await deps.projects.refreshProject(found.target.projectPath);
+    await rereadProject(found.target.projectPath);
     return result;
   });
 
-  // The app cannot type into a session: it brings the window forward and leaves the line that
-  // names the card in the clipboard, to paste into the session.
+  // The app cannot type into a session: it brings the window forward (or starts VS Code on the
+  // project) and leaves the line that names the card in the clipboard, to paste into the session.
   ipcMain.handle(IPC.discussCard, async (_event, key: unknown, id: unknown): Promise<CardActionResult> => {
     const found = cardOf(key, id);
     if (found === null) return noCard;
     const line = `Let us discuss card ${found.card.id} (${found.card.path}): ${found.card.title}`;
     clipboard.writeText(line);
-    const focus = await deps.focusProject(found.projectKey);
+    if (found.hasWindow) {
+      const focus = await deps.focusProject(found.projectKey);
+      return {
+        ok: focus.ok,
+        message: focus.ok
+          ? `Window brought forward. Paste into its session: ${line}`
+          : `${focus.message} The line is in the clipboard: ${line}`,
+      };
+    }
+    const started = await launchVsCode(found.target.projectPath);
     return {
-      ok: focus.ok,
-      message: focus.ok
-        ? `Window brought forward. Paste into its session: ${line}`
-        : `${focus.message} The line is in the clipboard: ${line}`,
+      ok: started.ok,
+      message: started.ok
+        ? `VS Code was started on the project. Paste into its session: ${line}`
+        : `${started.message} The line is in the clipboard: ${line}`,
     };
   });
 
@@ -152,6 +213,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (found === null) return deps.inbox.get(Date.now());
     const later = deps.inbox.set(inboxKey(found.projectKey, found.card.id), isLater === true, Date.now());
     broadcast(IPC.inboxLaterChanged, later);
+    deps.onInboxChanged?.();
     return later;
   });
 
@@ -188,44 +250,11 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IPC.getShortcutStatus, () => deps.shortcutManager.status());
 
   ipcMain.handle(IPC.refresh, async () => {
-    await deps.engine.refreshNow();
-  });
-
-  ipcMain.handle(IPC.reindexHistory, () => {
-    deps.engine.restartHistoryIndex();
+    await Promise.all([deps.engine.refreshNow(), deps.projects.refreshScrum(), deps.repository.refresh()]);
   });
 
   ipcMain.handle(IPC.copyText, (_event, text: string) => {
     if (typeof text === 'string') clipboard.writeText(text);
-  });
-
-  ipcMain.handle(IPC.revealPath, async (_event, path: string) => {
-    // Only paths that belong to a known session or history entry may be revealed.
-    if (typeof path !== 'string' || !path) return;
-    const known =
-      deps.engine.listHistory({}).entries.some((entry) => entry.transcriptPath === path) ||
-      deps.engine.getSnapshot().sessions.some((s) => s.transcriptPath === path || s.cwd === path);
-    if (!known) return;
-    shell.showItemInFolder(path);
-  });
-
-  ipcMain.handle(IPC.openMainWindow, (_event, tab: MainTab | undefined, sessionId?: SessionId) => {
-    deps.windows.hidePopover();
-    deps.windows.openMain(tab ?? 'projects', typeof sessionId === 'string' ? sessionId : null);
-  });
-
-  ipcMain.handle(IPC.openSessionDetail, (_event, id: SessionId) => {
-    if (typeof id !== 'string') return;
-    deps.windows.openDetail(id);
-  });
-
-  ipcMain.handle(IPC.closeDetailWindow, () => {
-    deps.windows.closeDetail();
-  });
-
-  // The popover's own close button — explicit, so it closes even a pinned one.
-  ipcMain.handle(IPC.closePopover, () => {
-    deps.windows.hidePopover(true);
   });
 
   ipcMain.handle(IPC.diagnostics, (): DiagnosticsInfo => ({
@@ -261,22 +290,19 @@ export function registerIpc(deps: IpcDeps): void {
   // "Install and restart" in Settings. Main decides: nothing installs unless a download is ready.
   ipcMain.handle(IPC.installUpdate, () => deps.updater?.installAndRestart() ?? false);
 
-  // The popover sizes itself to its content, so it can ask for the height it needs (§8).
-  ipcMain.handle('cc:popover-height', (_event, height: number) => {
-    if (typeof height === 'number' && Number.isFinite(height)) deps.windows.resizePopover(height);
+  ipcMain.handle(IPC.windowMinimize, () => {
+    deps.windows.minimize();
   });
 
-  ipcMain.handle('cc:popover-pinned', () => deps.windows.isPopoverPinned());
-
-  // Pinning is persisted, so a popover the user parked on their second screen is still
-  // there after a restart — that is the point of pinning it in the first place.
-  ipcMain.handle('cc:popover-pin', (_event, pinned: unknown) => {
-    const next = deps.windows.setPopoverPinned(pinned === true);
-    if (next !== deps.settings.get().ui.popoverPinned) {
-      deps.settings.set({ ui: { ...deps.settings.get().ui, popoverPinned: next } });
-    }
-    return next;
+  ipcMain.handle(IPC.windowToggleMaximize, () => {
+    deps.windows.toggleMaximize();
   });
+
+  ipcMain.handle(IPC.windowClose, () => {
+    deps.windows.close();
+  });
+
+  ipcMain.handle(IPC.getWindowState, (): WindowState => deps.windows.state());
 }
 
 function noProjectResult(): FocusResult {

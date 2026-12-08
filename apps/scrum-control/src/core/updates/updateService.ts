@@ -1,5 +1,5 @@
 /**
- * The opt-in self-update policy: when to check, what to report, when to ask.
+ * The self-update policy (on by default, off in Settings): when to check, what to report, when to ask.
  *
  * Scrum Control ships as an NSIS installer, and `electron-updater` does the actual work — read
  * `latest.yml` from the newest GitHub release, download the installer, verify its SHA-512, and
@@ -44,9 +44,9 @@ export type UpdateOutcome = 'ok' | 'failed' | 'never';
  */
 export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready';
 
-/** Everything Settings, Diagnostics and the tray need. Mirrored in `shared/ipc.ts`. */
+/** Everything Settings and Diagnostics need. Mirrored in `shared/ipc.ts`. */
 export interface UpdateStatus {
-  /** The opt-in setting. While false, no request is made at all. */
+  /** The setting (on by default). While false, no request is made at all. */
   enabled: boolean;
   /** `app.getVersion()`. */
   currentVersion: string;
@@ -92,7 +92,7 @@ export interface UpdateServiceOptions {
   now?: () => number;
   /** A download finished: called once per version, so main can ask "Install and restart?". */
   onReady?: (version: string) => void;
-  /** Every status change — main broadcasts it to the renderer and rebuilds the tray menu. */
+  /** Every status change — main broadcasts it to the renderer. */
   onChange?: (status: UpdateStatus) => void;
 }
 

@@ -39,13 +39,3 @@ export interface ProjectView {
   /** Short human-readable reasons, `stalled 18m` and `1 session needs you`. */
   attentionReasons: string[];
 }
-
-export type TrayTile = 'idle' | 'sprint' | 'attention';
-
-export interface TrayProjectsState {
-  tile: TrayTile;
-  /** Projects that need attention. */
-  badge: number;
-  /** At most 127 characters, the most Windows shows. */
-  tooltip: string;
-}

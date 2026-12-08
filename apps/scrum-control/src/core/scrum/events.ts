@@ -143,3 +143,15 @@ export function filterByToggles(
 ): ScrumNotification[] {
   return notifications.filter((n) => toggles?.[n.kind] ?? DEFAULT_SCRUM_NOTIFICATIONS[n.kind]);
 }
+
+/**
+ * The scrum notifications to show as toasts: none while the master switch
+ * (`notifications.enabled`) is off, which silences every toast, scrum and session alike. The
+ * per-kind toggles are applied upstream by `filterByToggles`.
+ */
+export function scrumToastsToShow(
+  notifications: readonly ScrumNotification[],
+  settings: { enabled: boolean },
+): readonly ScrumNotification[] {
+  return settings.enabled ? notifications : [];
+}

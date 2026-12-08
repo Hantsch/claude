@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 
-// The SVGs are the masters. Tray tiles are drawn separately in tray-icons.ts.
+// The SVGs are the masters. The taskbar overlay is drawn in code (src/main/overlay.ts).
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const icons = join(root, 'assets', 'icons');
 const master = await readFile(join(root, 'assets', 'icon-src', 'app.svg'), 'utf8');
@@ -34,4 +34,4 @@ for (const [status, color] of [['waiting', '#FF9F0A'], ['done', '#30D158']]) {
   const badge = `<circle cx="198" cy="198" r="41" fill="#fff"/><circle cx="198" cy="198" r="32" fill="${color}"/>`;
   await writeFile(join(icons, `app-${status}.png`), render(master.replace('</svg>', `${badge}</svg>`), 256));
 }
-console.log('Generated app.ico and three PNG icons from SVG sources.');
+console.log('Generated app.ico and app.png plus the two status PNGs from SVG sources.');

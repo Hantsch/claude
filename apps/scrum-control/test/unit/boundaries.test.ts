@@ -12,8 +12,10 @@
  * that exception is paid for by its own rule further down this file, which pins what it may do.
  * The inbox added the one write into a project, a card's answer; `main/cards.ts` is the only
  * file that makes it, under a rule of its own below.
- * The opt-in self-update is the other network exception; it goes through `electron-updater`,
- * which only `main/updater.ts` may import, under a rule of its own below.
+ * The self-update (on by default, off in Settings) is the other network exception; it goes through
+ * `electron-updater`, which only `main/updater.ts` may import, under a rule of its own below.
+ * The one program the app starts is VS Code, on a project folder, from `main/vscode.ts` only,
+ * without a shell, under a rule of its own below. A project is named by its key, never by a path.
  */
 
 import { readFile, readdir } from 'node:fs/promises';
@@ -66,6 +68,9 @@ const CARDS = join('main', 'cards.ts');
 /** Every fs call that creates, changes or removes something. */
 const FS_WRITE =
   /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|rm|rmSync|rmdir|unlink|unlinkSync|rename|renameSync|utimes|truncate|copyFile|copyFileSync|cp|chmod|chown|symlink|link)\s*\(/;
+
+/** The only file in `src/main` that starts a program: VS Code, on a project folder. */
+const VSCODE = join('main', 'vscode.ts');
 
 /** The only file that may import `electron-updater` — the self-update's network exception. */
 const UPDATER = join('main', 'updater.ts');
@@ -164,8 +169,8 @@ describe('architecture boundaries', () => {
       if (rel.startsWith(`core${sep}`)) continue;
       if (FS_WRITE.test(await code(file))) writers.push(rel);
     }
-    // The app's own data dir (settings, window geometry, the snoozed cards; the updater's
-    // version note) and the card answer. A fourth writer has to be argued for here.
+    // The app's own data dir (settings, the main window's bounds, the snoozed cards; the
+    // updater's version note), all through `atomicJson.ts`, and the card answer. A fourth writer has to be argued for here.
     expect(writers.sort()).toEqual([join('main', 'atomicJson.ts'), CARDS, UPDATER].sort());
   });
 
@@ -200,7 +205,7 @@ describe('architecture boundaries', () => {
 
   it('the renderer names a card by project and id, never by a path', async () => {
     const body = await code(join(SRC, 'main', 'ipc.ts'));
-    // Every card handler resolves through `cardOf`/`evidenceOf`, which read our own project list.
+    // Every card handler resolves through `cardOf`/`evidenceOf`, which read our own project lists.
     for (const channel of ['answerCard', 'reopenCard', 'discussCard', 'setCardLater']) {
       expect(body).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const found = cardOf\\(key, id\\)`));
     }
@@ -208,6 +213,56 @@ describe('architecture boundaries', () => {
       expect(body).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const evidence = evidenceOf\\(key, id, index\\)`));
     }
     expect(body).toMatch(/deps\.projects\.getProject\(key\)/);
+  });
+
+  it('every handler that takes a project key resolves it through the one lookup; none takes a path', async () => {
+    const body = await code(join(SRC, 'main', 'ipc.ts'));
+
+    // 1. The lookup exists once: the active projects first, then the repository.
+    expect(body.match(/const projectOf = /g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/deps\.projects\.getProject\(key\)[\s\S]*deps\.repository\.getProject\(key\)/);
+    // ...and nothing else reads a project list: the two calls above are the only ones.
+    expect(body.match(/deps\.projects\.getProject\(/g) ?? []).toHaveLength(1);
+    expect(body.match(/deps\.repository\.getProject\(/g) ?? []).toHaveLength(1);
+
+    // 2. Each handler named by a key starts from it.
+    for (const channel of ['getProjectDetail', 'focusProject', 'openInVsCode', 'openProjectFolder']) {
+      expect(body, channel).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const project = projectOf\\(key\\)`));
+    }
+
+    // 3. Every handler parameter of a renderer call is `unknown`/an id, and none is called a
+    //    path: the only path that crosses is the one `pickFolder` returns, and it takes none.
+    expect(body).not.toMatch(/ipcMain\.handle\([^)]*\b(path|dir|folder|file|cwd)\w*\s*[:,)]/i);
+    expect(body).toMatch(/ipcMain\.handle\(IPC\.pickFolder, async \(\)/);
+    // What the handlers open comes from `projectOf` or from the card's own record.
+    expect(body).toMatch(/shell\.openPath\(project\.path\)/);
+    expect(body).toMatch(/launchVsCode\(project\.path\)/);
+    expect(body).toMatch(/launchVsCode\(found\.target\.projectPath\)/);
+    expect(body).toMatch(/deps\.repository\.describe\(project\.path\)/);
+  });
+
+  it('only main/vscode.ts starts a program, with spawn and without a shell', async () => {
+    const spawners: string[] = [];
+    const processModule = importsAny('node:child_process|child_process', { subpaths: true });
+    for (const file of await sourceFiles(SRC)) {
+      const rel = relative(SRC, file);
+      if (rel.startsWith(`renderer${sep}`)) continue;
+      if (processModule.test(await code(file))) spawners.push(rel);
+    }
+    // Besides VS Code, only the session focusing in `main/focus/` and the WSL probes of `core/`
+    // run programs; none of them is a way to start VS Code.
+    expect(spawners).toContain(VSCODE);
+    expect(spawners.filter((rel) => rel.startsWith(`main${sep}`) && !rel.startsWith(`main${sep}focus${sep}`))).toEqual([VSCODE]);
+
+    const body = await code(join(SRC, VSCODE));
+    expect(body.match(/\bspawn\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/spawn\(exe, args, \{ detached: true, stdio: 'ignore' \}\)/);
+    expect(body).toMatch(/\.unref\(\)/);
+    expect(body).not.toMatch(/(?<![.\w])(exec|execSync|execFile|execFileSync|spawnSync|fork)\s*\(/);
+    expect(body).not.toMatch(/shell:\s*true/);
+    expect(body).not.toMatch(/\bcmd(\.exe)?\b|powershell/i);
+    // The only import from child_process is `spawn`.
+    expect(body).toMatch(/import \{ spawn \} from 'node:child_process'/);
   });
 
   it('only main/updater.ts imports electron-updater, and it never downloads on its own', async () => {
@@ -231,7 +286,7 @@ describe('architecture boundaries', () => {
     expect(INLINE_FETCH.test(body)).toBe(false);
   });
 
-  it('every renderer window is locked down (contextIsolation, no nodeIntegration)', async () => {
+  it('the one renderer window is locked down (contextIsolation, no nodeIntegration)', async () => {
     // Comment-stripped: a rule that a comment can satisfy is not a rule.
     const body = await code(join(SRC, 'main', 'windows.ts'));
     expect(body).toMatch(/contextIsolation:\s*true/);

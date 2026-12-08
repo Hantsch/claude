@@ -1,26 +1,20 @@
 /**
- * Every image the main process hands to the OS (§6.5).
- *
- * Two sources: the tray tile is drawn per state and badge count by `tray-icons.ts`, and the
- * window icon plus the toast logo per notifying status are shipped art in `assets/icons`,
- * loaded on demand and cached. `scripts/build-icons.mjs` renders the latter from the SVG masters
- * in `assets/icon-src` (kept out of `assets/icons`, which ships whole); the file names are
- * the app's own status names, so nothing has to translate between the art's vocabulary and the
- * state machine's.
+ * The images the main process hands to the OS (§6.5): the window icon and the toast logo per
+ * notifying status, both shipped art in `assets/icons`, loaded on demand and cached.
+ * `scripts/build-icons.mjs` renders them from the SVG masters in `assets/icon-src` (kept out of
+ * `assets/icons`, which ships whole); the file names are the app's own status names, so nothing
+ * has to translate between the art's vocabulary and the state machine's. The taskbar overlay is
+ * drawn, not shipped: see `overlay.ts`.
  *
  * Files are read through `fs` rather than `nativeImage.createFromPath` because in the
  * packaged app they live inside `app.asar`, which only the patched `fs` can open.
  */
 
-import { app, nativeImage, nativeTheme, type BrowserWindow, type NativeImage } from 'electron';
+import { app, nativeImage, type AppDetailsOptions, type BrowserWindow, type NativeImage } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { SessionStatus, TrayIcon } from '../core/model/status.ts';
-import { badgeLabel, paintBadge, renderTrayTile } from './tray-icons.ts';
-
-/** Windows hands the tray a 16 DIP box; display scaling multiplies it. */
-const TRAY_BASE_SIZE = 16;
+import type { SessionStatus } from '../core/model/status.ts';
 
 const cache = new Map<string, NativeImage>();
 
@@ -31,43 +25,6 @@ function read(...segments: string[]): NativeImage | null {
   } catch {
     return null;
   }
-}
-
-/**
- * The physical pixel box this display will give the tray.
- *
- * Windows resamples whatever it is handed, and a resampled 16 px tile is mush — so the tile is
- * drawn at exactly this size instead. Back when the tiles were shipped art this had to snap to
- * the nearest size that existed on disk; drawing them means there is nothing to snap to.
- */
-export function trayPixelSize(scaleFactor: number): number {
-  return Math.max(TRAY_BASE_SIZE, Math.round(TRAY_BASE_SIZE * (scaleFactor > 0 ? scaleFactor : 1)));
-}
-
-/** Tray tile for a state and badge count, rendered at a physical pixel size. */
-export function trayImage(icon: TrayIcon, badgeCount: number, size: number): NativeImage {
-  const label = badgeLabel(badgeCount);
-  // Both the state colours and the badge rim follow the OS theme (§007 D4, §014 D4) — a cached
-  // dark tile must not survive a switch to a light taskbar, so the theme joins the key
-  // alongside icon/badge/size.
-  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
-  const key = `tray:${icon}:${label ?? ''}:${size}:${theme}`;
-  const cached = cache.get(key);
-  if (cached) return cached;
-
-  const image = buildTrayImage(icon, label, size);
-  cache.set(key, image);
-  return image;
-}
-
-function buildTrayImage(icon: TrayIcon, label: string | null, size: number): NativeImage {
-  // The state's own colours follow the OS theme (§014 D4) — the light set is darkened enough
-  // to read on a light taskbar, which the dark set is not.
-  const tile = renderTrayTile(icon, size, nativeTheme.shouldUseDarkColors);
-  // The badge is composited onto the same pixels rather than laid on as a second
-  // representation: the tray takes one image.
-  if (label) paintBadge(tile, label);
-  return nativeImage.createFromBitmap(tile.data, { width: size, height: size });
 }
 
 /**
@@ -82,29 +39,52 @@ export function appIcon(): NativeImage | undefined {
   return image ?? undefined;
 }
 
-/** The AppUserModelID the app runs under; also what toasts are attributed to (F5). */
+/** The AppUserModelID the installed app runs under; also what its toasts are attributed to (F5). */
 export const APP_USER_MODEL_ID = 'solutions.aidu.scrum-control';
 
 /**
- * Taskbar icon for a dev run. With an explicit AppUserModelID (index.ts) the taskbar does not
- * take the button icon from the window but from what that ID resolves to — in a dev run that
- * is `electron.exe`, so the button showed Electron's logo even though the title bar was right.
- * The per-window relaunch icon overrides it (the same property Chrome uses for per-profile
- * taskbar icons); Windows ignores it unless a relaunch command and display name are set too.
- * The packaged exe carries `app.ico` itself (and the installer's shortcut carries the same
- * AppUserModelID), so this is a dev-only no-op otherwise.
+ * The AppUserModelID of this run: a dev run has one of its own. Windows names a taskbar button,
+ * and takes its icon, from the Start Menu shortcut that carries the button's ID, and Electron
+ * writes such a shortcut for the process ID (`Electron.lnk`, pointing at `electron.exe`) when a
+ * dev run shows a toast. Under the installed app's ID that shortcut claimed the ID, and the
+ * taskbar showed "Electron" with Electron's logo - for the dev run and for the installed app.
+ */
+export function runAppUserModelId(isPackaged: boolean = app.isPackaged): string {
+  return isPackaged ? APP_USER_MODEL_ID : `${APP_USER_MODEL_ID}.dev`;
+}
+
+/**
+ * The ID of a dev run's window. No shortcut ever carries it (toasts go out under the process ID,
+ * so Electron's shortcut gets that one), which is what makes the taskbar use the relaunch
+ * properties that come with it.
+ */
+const DEV_WINDOW_ID = `${APP_USER_MODEL_ID}.dev.window`;
+
+/**
+ * What a dev run's window tells the taskbar: its own ID, the icon and the name. Windows ignores
+ * the icon unless a relaunch command and a display name are set too (the same properties Chrome
+ * uses for per-profile taskbar icons).
+ */
+export function devAppDetails(appPath: string, execPath: string): AppDetailsOptions {
+  return {
+    appId: DEV_WINDOW_ID,
+    appIconPath: join(appPath, 'assets', 'icons', 'app.ico'),
+    appIconIndex: 0,
+    relaunchCommand: `"${execPath}" "${appPath}"`,
+    relaunchDisplayName: 'Scrum Control',
+  };
+}
+
+/**
+ * Taskbar icon for a dev run. A dev run has no exe of its own, so the button would show
+ * Electron's logo even though the window icon is right. The packaged exe carries `app.ico`
+ * itself and the installer's shortcut carries its AppUserModelID, so this is dev-only.
  */
 export function applyTaskbarIcon(window: BrowserWindow): void {
   if (process.platform !== 'win32' || app.isPackaged) return;
-  const iconPath = join(app.getAppPath(), 'assets', 'icons', 'app.ico');
-  if (!existsSync(iconPath)) return;
-  window.setAppDetails({
-    appId: APP_USER_MODEL_ID,
-    appIconPath: iconPath,
-    appIconIndex: 0,
-    relaunchCommand: `"${process.execPath}" "${app.getAppPath()}"`,
-    relaunchDisplayName: 'Scrum Control',
-  });
+  const details = devAppDetails(app.getAppPath(), process.execPath);
+  if (!details.appIconPath || !existsSync(details.appIconPath)) return;
+  window.setAppDetails(details);
 }
 
 /**

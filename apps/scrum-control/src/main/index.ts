@@ -1,44 +1,55 @@
 /**
  * Electron main (§3). A single process tree — no separate service to install or supervise.
  *
- * Startup order matters for N5: settings → engine (live tier only) → tray, so the tray
- * appears with a populated list rather than empty. The history index starts afterwards, in
- * the background.
+ * Startup order matters for N5: settings → engine (live tier only) → projects → window, so the
+ * window opens with data rather than empty. The repository scan starts afterwards, in the
+ * background, and never delays the window.
  *
  * **Single-instance lock** (§12 "Open decisions"): recommended for M2 and included here.
  * Two instances would both be read-only and harmless, but would double every toast — and
  * doubling notifications defeats the purpose of the app.
  */
 
-import { app, dialog, globalShortcut } from 'electron';
+import { app, globalShortcut } from 'electron';
 import { join } from 'node:path';
 import { REFRESH_CADENCE_MS } from '../core/context/windowSource.ts';
 import { createEngine } from '../core/createEngine.ts';
 import type { SessionId } from '../core/model/types.ts';
+import { needsYouCount } from '../core/projects/attention.ts';
 import { ProjectsService } from '../core/projects/service.ts';
 import { createVsCodeFolderReader } from '../core/projects/vscodeFolders.ts';
-import { IPC, type AppState, type FocusResult } from '../shared/ipc.ts';
+import { RepositoryService } from '../core/repository/service.ts';
+import { IPC, type FocusResult, type ProtocolRegistration } from '../shared/ipc.ts';
 import { applyAutostart, AUTOSTART_FLAG, healAutostartPath } from './autostart.ts';
 import { WindowFocuser } from './focus/focuser.ts';
 import { createWindowLister } from './focus/windowList.ts';
 import { createWindowProbe } from './focus/windowProbe.ts';
-import { InboxStore } from './inboxStore.ts';
+import { InboxStore, inboxKey } from './inboxStore.ts';
 import { broadcast, registerIpc } from './ipc.ts';
-import { APP_USER_MODEL_ID } from './icon-assets.ts';
+import { runAppUserModelId } from './icon-assets.ts';
 import { Notifier } from './notifier.ts';
+import { overlayImage } from './overlay.ts';
 import { SettingsStore } from './settings.ts';
 import { ShortcutManager } from './shortcuts.ts';
+import { surfaceToShow } from './surface.ts';
 import {
   buildProtocolRegistration,
   protocolClientTarget,
   TOAST_PROTOCOL,
   toastActionFromArgv,
-  type ProtocolRegistration,
   type ToastAction,
 } from './toast-protocol.ts';
-import { TrayPresenter } from './tray.ts';
 import { announceUpdatedVersion, createUpdater } from './updater.ts';
-import { WindowManager, type MainTab } from './windows.ts';
+import { WindowManager } from './windows.ts';
+
+export { surfaceToShow };
+
+/**
+ * `SCRUM_CONTROL_DATA_DIR` gives a run its own profile (for checks): settings, window bounds and
+ * caches live there, the `scrum-control://` protocol is not registered and the login item is not
+ * touched, so such a run cannot disturb the installed app.
+ */
+const dataDirOverride = process.env.SCRUM_CONTROL_DATA_DIR?.trim() || null;
 
 /**
  * The data directory is pinned to `%APPDATA%\scrum-control` for packaged and dev runs alike,
@@ -46,7 +57,7 @@ import { WindowManager, type MainTab } from './windows.ts';
  * packaged and from the package name in dev. One stable name keeps the app clear of
  * claude-control's `%APPDATA%\claude-control` and lets the CLI find the same files.
  */
-app.setPath('userData', join(app.getPath('appData'), 'scrum-control'));
+app.setPath('userData', dataDirOverride ?? join(app.getPath('appData'), 'scrum-control'));
 
 /**
  * How often the background tick asks the update service to reconsider. The real cadence (one
@@ -55,20 +66,31 @@ app.setPath('userData', join(app.getPath('appData'), 'scrum-control'));
  */
 const UPDATE_CHECK_TICK_MS = 60 * 60 * 1000;
 
+/** A snoozed card comes back at midnight; the taskbar count has to notice without any other event. */
+const ATTENTION_TICK_MS = 60 * 1000;
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
+  // The lock belongs to the data folder, which a dev run shares with the installed app. Without
+  // these lines `npm run dev` would end without a word while the installed app is running.
+  process.stderr.write(
+    `[scrum-control] Scrum Control is already running on ${app.getPath('userData')}; it was asked to come forward.\n` +
+      '[scrum-control] Quit it first, or set SCRUM_CONTROL_DATA_DIR to give this run a profile of its own.\n',
+  );
   app.quit();
 } else {
   void bootstrap();
 }
 
 async function bootstrap(): Promise<void> {
-  // Required on Windows for toasts to be attributed to this app (F5).
-  app.setAppUserModelId(APP_USER_MODEL_ID);
-  const protocolRegistration = registerToastProtocol();
-  // No outbound requests by default (N1) — the opt-in exact-context-window lookup and the
-  // opt-in update check are the two exceptions, so there is nothing here for Electron's HTTP
-  // cache to usefully retain.
+  // Required on Windows for toasts to be attributed to this app (F5). A dev run has an ID of
+  // its own, so it never claims the installed app's one.
+  app.setAppUserModelId(runAppUserModelId());
+  const protocolRegistration: ProtocolRegistration = dataDirOverride
+    ? { state: 'unsupported' }
+    : registerToastProtocol();
+  // The self-update check and the opt-in exact-context-window lookup are the only requests the
+  // app makes, so there is nothing here for Electron's HTTP cache to usefully retain.
   app.commandLine.appendSwitch('disable-http-cache');
 
   await app.whenReady();
@@ -77,9 +99,9 @@ async function bootstrap(): Promise<void> {
 
   // The updater exists only where an update can actually be applied — a packaged Windows
   // install. A dev run constructs nothing at all, so there is no object that could check or
-  // download anything. `enabled` follows the opt-in setting; nothing is requested while it is
-  // off. A download that completes while the app runs is offered once ("Install and restart");
-  // otherwise it installs quietly on the next quit.
+  // download anything. `enabled` follows the setting (on by default); nothing is requested while
+  // it is off. A download that completes while the app runs is offered once ("Install and
+  // restart"); otherwise it installs quietly on the next quit.
   const updater = createUpdater({
     enabled: settings.get().updates.enabled,
     onChange: (status) => broadcast(IPC.updateStatusChanged, status),
@@ -87,11 +109,13 @@ async function bootstrap(): Promise<void> {
 
   // Heal first (a login item from an earlier install may point at an old EXE path), then
   // apply — so the setting always wins over whatever is currently registered.
-  healAutostartPath();
-  applyAutostart(settings.get().ui.autostart);
+  if (!dataDirOverride) {
+    healAutostartPath();
+    applyAutostart(settings.get().ui.autostart);
+  }
 
   // Sync cache read for `hasTerminalWindow` — the real probe is async and runs out-of-band,
-  // driven off the same `sessions` event the tray/renderer already consume (see below), so no
+  // driven off the same `sessions` event the renderer already consumes (see below), so no
   // separate timer is needed.
   const windowProbe = createWindowProbe();
 
@@ -111,12 +135,11 @@ async function bootstrap(): Promise<void> {
     userDataDir: app.getPath('userData'),
   });
 
-  windows.setPopoverPinned(settings.get().ui.popoverPinned);
-
   const focuser = new WindowFocuser({ ideWindows: () => engine.getIdeWindows() });
 
   // Open VS Code windows, scrum state and the projects built from them (CONCEPT sections 3, 4).
-  // The window list is read on every engine tick, so it is cached and can never throw.
+  // The window list is read on every engine tick, so it is cached and can never throw. The
+  // repository's projects count as known folders, so the engine's history paths cover them too.
   const projects = new ProjectsService({
     engine,
     settings: () => settings.get(),
@@ -124,7 +147,18 @@ async function bootstrap(): Promise<void> {
     listWindows: createWindowLister(),
     // VS Code's own folder list, so a window with no Claude lock and no session is found too.
     vscodeFolders: createVsCodeFolderReader(process.env.APPDATA),
+    extraKnownPaths: () => repository.getState().projects.map((p) => p.path),
   });
+
+  // The projects of the development folders (settings `repositories.roots`). Started after the
+  // window is up: a scan of many folders must never delay it.
+  const repository = new RepositoryService({
+    roots: () => settings.get().repositories.roots,
+    knownPaths: () => projects.getProjects().map((p) => p.path),
+    configDir: paths.root,
+  });
+
+  const inbox = new InboxStore(app.getPath('userData'));
 
   const notifier = new Notifier({
     settings: () => settings.get().notifications,
@@ -137,36 +171,44 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  const tray = new TrayPresenter({
-    onTogglePopover: (bounds) => windows.togglePopover(bounds),
-    onOpenWindow: (tab: MainTab) => windows.openMain(tab),
-    onFocusProject: (projectKey) => {
-      void focusProject(projectKey);
-    },
-    onRefresh: () => {
-      void engine.refreshNow();
-    },
-    readyUpdate: () => updater?.status().readyVersion ?? null,
-    onInstallUpdate: () => {
-      updater?.installAndRestart();
-    },
-    onQuit: () => quit(),
-  });
+  /**
+   * What needs the owner, on the taskbar button: an overlay with the count, and a flash when it
+   * rose while the window is not focused. Nothing flashes until the repository's first scan has
+   * ended: what was already waiting at start is the baseline, not news.
+   */
+  let lastNeedsYou: number | null = null;
+  let baselineDone = false;
+  function updateAttention(): void {
+    const now = Date.now();
+    const later = inbox.get(now);
+    const count = needsYouCount({
+      active: projects.getProjects(),
+      repo: repository.getState().projects,
+      isSnoozed: (projectKey, cardId) => (later[inboxKey(projectKey, cardId)] ?? 0) > now,
+    });
+    const settled = baselineDone;
+    baselineDone = repository.getState().scannedAt !== null;
+    if (count === lastNeedsYou) return;
+    const rose = settled && lastNeedsYou !== null && count > lastNeedsYou;
+    lastNeedsYou = count;
+    const overlay = overlayImage(count);
+    windows.setOverlay(overlay?.image ?? null, overlay ? `${count} need${count === 1 ? 's' : ''} you` : '');
+    if (rose) windows.flash();
+  }
 
-  let lastState: AppState = emptyState();
-
-  engine.on('sessions', (snapshot) => {
-    lastState = snapshot;
-    broadcast(IPC.stateChanged, snapshot);
+  engine.on('sessions', () => {
     // Piggybacks on the engine's own refresh cadence (tick + file-change driven) instead of a
     // separate timer. `getLiveSessions()` is the unfiltered list on purpose — see its doc.
     void windowProbe.refresh(engine.getLiveSessions());
   });
   engine.on('transitions', (transitions) => notifier.handle(transitions));
-  engine.on('history', (info) => broadcast(IPC.historyChanged, info));
   projects.on('projects', (list) => {
-    tray.setProjects(list);
     broadcast(IPC.projectsChanged, list);
+    updateAttention();
+  });
+  repository.on('repository', (state) => {
+    broadcast(IPC.repositoryChanged, state);
+    updateAttention();
   });
   projects.on('scrumNotifications', (notifications) => notifier.handleScrum(notifications));
   engine.on('error', (error) => {
@@ -174,18 +216,21 @@ async function bootstrap(): Promise<void> {
   });
 
   const shortcutManager = new ShortcutManager({
-    onToggle: () => {
-      const bounds = tray.getBounds();
-      if (bounds) windows.togglePopover(bounds);
-    },
+    onToggle: () => windows.toggleFromShortcut(),
   });
 
+  let rootsKey = JSON.stringify(settings.get().repositories.roots);
   settings.onChange((next) => {
     void engine.updateSettings(next);
     void projects.refreshSettings();
     updater?.setEnabled(next.updates.enabled);
-    applyAutostart(next.ui.autostart);
+    if (!dataDirOverride) applyAutostart(next.ui.autostart);
     shortcutManager.apply(next.ui.globalShortcut);
+    const nextRoots = JSON.stringify(next.repositories.roots);
+    if (nextRoots !== rootsKey) {
+      rootsKey = nextRoots;
+      void repository.refresh();
+    }
     broadcast(IPC.shortcutStatusChanged, shortcutManager.status());
     broadcast(IPC.settingsChanged, next);
   });
@@ -198,16 +243,17 @@ async function bootstrap(): Promise<void> {
     shortcutManager,
     claudeDir: paths.root,
     adapterId: adapter.id,
-    state: () => lastState,
     focusSession,
     quit,
     protocolRegistration,
     windowSource,
     updater,
     projects,
+    repository,
     hostRoots,
     focusProject,
-    inbox: new InboxStore(app.getPath('userData')),
+    inbox,
+    onInboxChanged: updateAttention,
   });
 
   // Opt-in exact-context-window refresh (story 005, D6). `refresh()` is a no-op while the
@@ -224,10 +270,10 @@ async function bootstrap(): Promise<void> {
     app.on('before-quit', () => clearInterval(windowRefreshTimer));
   }
 
-  // The same shape for the opt-in update check. `updater` is null unless this is a packaged
-  // Windows install, so a dev run arms no timer and makes no request at all; `refresh()` is a
-  // no-op while `updates.enabled` is off, keeps to its own cadence and never throws — so firing
-  // it unawaited cannot delay or break startup.
+  // The same shape for the update check. `updater` is null unless this is a packaged Windows
+  // install, so a dev run arms no timer and makes no request at all; `refresh()` is a no-op
+  // while `updates.enabled` is off, keeps to its own cadence and never throws — so firing it
+  // unawaited cannot delay or break startup.
   if (updater) {
     void updater.refresh();
     const updateCheckTimer = setInterval(() => {
@@ -237,43 +283,32 @@ async function bootstrap(): Promise<void> {
     app.on('before-quit', () => clearInterval(updateCheckTimer));
   }
 
+  const attentionTimer = setInterval(updateAttention, ATTENTION_TICK_MS);
+  attentionTimer.unref?.();
+  app.on('before-quit', () => clearInterval(attentionTimer));
+
   // "Updated to vX.Y.Z", once, on the first start of a newer version than the one before.
   announceUpdatedVersion(app.getPath('userData'));
 
-  // Live tier first (N5), tray immediately afterwards.
+  // Live tier first (N5), then the open windows; the window opens on what they found.
   await engine.start();
-  lastState = engine.getSnapshot();
-  tray.create();
   // After the engine: the first pass over the open windows is the baseline for scrum toasts.
   await projects.start();
 
   shortcutManager.apply(settings.get().ui.globalShortcut);
   broadcast(IPC.shortcutStatusChanged, shortcutManager.status());
 
-  // Started by the login item: a modal at logon would be pure noise, so it stays silent.
+  // Started by the login item: the window waits in the taskbar instead of taking the screen.
   const startedByAutostart = process.argv.includes(AUTOSTART_FLAG);
 
-  if (!startedByAutostart && lastState.sessions.length === 0 && !hasClaudeData(paths.root)) {
-    // Better a clear message than a permanently empty tray icon.
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Scrum Control',
-      message: 'No Claude Code data found',
-      detail:
-        `Nothing was found under ${paths.root}. If your Claude Code state lives elsewhere, ` +
-        'set the data directory in Settings.',
-    });
-  }
-
-  // `--show [inbox|projects|sessions|history|settings|popover]` opens a surface straight away. Useful when
-  // starting the app from a terminal to check a change; the normal start is tray-only (§8).
+  // `--show [inbox|active|projects|settings]` picks the view. Useful when starting the app from
+  // a terminal to check a change; without it the window opens on the view used last.
   const show = surfaceToShow(process.argv, process.env.CC_SHOW_WINDOW ?? null);
-  if (show === 'popover') {
-    const bounds = tray.getBounds();
-    if (bounds) windows.togglePopover(bounds);
-  } else if (show) {
-    windows.openMain(show);
-  }
+  const mainWindow = windows.openMain(show ? { tab: show } : undefined, { minimized: startedByAutostart });
+  // The window is the app: closing it ends the process.
+  mainWindow.on('closed', () => quit());
+  updateAttention();
+  void repository.start();
 
   // A toast button (D6) reaches us as a *new* process launched by the shell for the
   // `scrum-control://` URI; the lock above bounces it here with its argv. Anything else is a
@@ -281,7 +316,7 @@ async function bootstrap(): Promise<void> {
   app.on('second-instance', (_event, argv) => {
     const action = toastActionFromArgv(argv);
     if (action) runToastAction(action);
-    else windows.openMain('projects');
+    else windows.openMain();
   });
 
   // Same URI, but the app was not running when the button was pressed: then there is no second
@@ -290,16 +325,10 @@ async function bootstrap(): Promise<void> {
   const startupAction = toastActionFromArgv(process.argv);
   if (startupAction) runToastAction(startupAction);
 
-  // Tray app: closing all windows must not quit (N3, §8).
-  app.on('window-all-closed', () => {
-    /* keep running in the tray */
-  });
+  app.on('window-all-closed', () => quit());
 
   app.on('before-quit', () => {
-    void engine.stop();
-    void projects.dispose();
-    tray.destroy();
-    windows.destroy();
+    void teardown();
   });
 
   // Belt-and-suspenders: guarantees the registration is gone even if `before-quit` is cancelled.
@@ -322,14 +351,7 @@ async function bootstrap(): Promise<void> {
     // Jumping to a session is the strongest possible "I have seen this", so it clears the
     // badge for it whether the focus itself succeeds or not.
     engine.acknowledge(sessionId);
-    // Activate *first*, hide after. Windows only grants `SetForegroundWindow` to a process
-    // that owns the foreground window, and hiding the popover hands the foreground straight
-    // back to whatever was underneath — so hiding first made our own call ineligible and the
-    // jump degraded to a taskbar flash, which reads as "the click did nothing". A failed jump
-    // leaves the popover up on purpose: it is the surface that then reports why.
-    const result = await focuser.focus(session);
-    if (result.ok || result.flashed) windows.hidePopover();
-    return result;
+    return focuser.focus(session);
   }
 
   /**
@@ -360,17 +382,25 @@ async function bootstrap(): Promise<void> {
         cwd: '',
       };
     }
-    const result = focuser.focusProject(project);
-    if (result.ok || result.flashed) windows.hidePopover();
-    return result;
+    return focuser.focusProject(project);
+  }
+
+  /** Stops the services and drops the window; once, however many ways lead here. */
+  let tornDown: Promise<void> | null = null;
+  function teardown(): Promise<void> {
+    if (!tornDown) {
+      tornDown = Promise.all([engine.stop(), projects.dispose(), repository.dispose()])
+        .then(() => undefined)
+        .finally(() => {
+          shortcutManager.dispose();
+          windows.destroy();
+        });
+    }
+    return tornDown;
   }
 
   function quit(): void {
-    void Promise.all([engine.stop(), projects.dispose()]).finally(() => {
-      tray.destroy();
-      windows.destroy();
-      app.quit();
-    });
+    void teardown().finally(() => app.quit());
   }
 }
 
@@ -393,49 +423,4 @@ function registerToastProtocol(): ProtocolRegistration {
     outcome = { ok: false, error };
   }
   return buildProtocolRegistration(process.platform, target, outcome, process.execPath);
-}
-
-
-/** Parses the `--show` dev flag. Returns null when the app should start tray-only. */
-export function surfaceToShow(
-  argv: readonly string[],
-  envValue: string | null,
-): MainTab | 'popover' | null {
-  const surfaces = ['inbox', 'projects', 'sessions', 'history', 'settings', 'popover'] as const;
-  const fromEnv = envValue?.trim().toLowerCase();
-  if (fromEnv === '1' || fromEnv === 'true') return 'projects';
-  if (fromEnv && (surfaces as readonly string[]).includes(fromEnv)) {
-    return fromEnv as MainTab | 'popover';
-  }
-
-  const index = argv.indexOf('--show');
-  if (index === -1) return null;
-  const value = argv[index + 1]?.toLowerCase();
-  if (value && (surfaces as readonly string[]).includes(value)) return value as MainTab | 'popover';
-  return 'projects';
-}
-
-function emptyState(): AppState {
-  return {
-    sessions: [],
-    traySessions: [],
-    groups: [],
-    trayState: 'none',
-    attention: 0,
-    projects: [],
-    at: Date.now(),
-    indexingHistory: false,
-    historyCount: 0,
-    hidden: { count: 0, causes: [] },
-  };
-}
-
-function hasClaudeData(root: string): boolean {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { existsSync } = require('node:fs') as typeof import('node:fs');
-    return existsSync(join(root, 'projects')) || existsSync(join(root, 'sessions'));
-  } catch {
-    return false;
-  }
 }

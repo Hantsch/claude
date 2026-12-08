@@ -1272,9 +1272,9 @@ describe('contextWindows setting (005)', () => {
 });
 
 describe('updates setting (019)', () => {
-  it('defaults enabled to false, so an empty file never triggers an update check', () => {
+  it('defaults enabled to true, so an empty file keeps the app up to date', () => {
     const merged = mergeSettings({});
-    expect(merged.updates.enabled).toBe(false);
+    expect(merged.updates.enabled).toBe(true);
   });
 
   it('round-trips an explicit true', () => {
@@ -1282,9 +1282,9 @@ describe('updates setting (019)', () => {
     expect(merged.updates.enabled).toBe(true);
   });
 
-  it('falls back to false when the persisted value is garbage', () => {
+  it('falls back to the default when the persisted value is garbage', () => {
     const merged = mergeSettings({ updates: { enabled: 'yes' } });
-    expect(merged.updates.enabled).toBe(false);
+    expect(merged.updates.enabled).toBe(true);
   });
 });
 

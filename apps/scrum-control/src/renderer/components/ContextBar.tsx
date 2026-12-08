@@ -1,11 +1,11 @@
 /**
  * Row-sized context-pressure indicator (F9, §6.4).
  *
- * The same estimate the detail pane's `ContextGauge` shows, compressed to one grid cell so
- * the live list answers "how much room is left in that session" without a click — that is
- * the number you steer by when deciding which session to go back to first.
+ * The context estimate of a session, compressed to one grid cell so a session row answers
+ * "how much room is left in that session" without a click - that is the number you steer by
+ * when deciding which session to go back to first.
  *
- * Colour comes from the shared band table, so a row and the gauge can never disagree.
+ * Colour comes from the shared band table, so every surface that shows a band agrees.
  */
 
 import type { ContextPressure } from '../../shared/ipc.ts';
@@ -19,7 +19,7 @@ export function ContextBar({
   valueFormat = 'percent',
 }: {
   context: ContextPressure | null;
-  /** The popover is narrow: there the bar alone carries the message. */
+  /** False in a narrow place: the bar alone carries the message. */
   showValue?: boolean;
   /** 'tokens' shows the absolute used-token count instead of the percentage; the tooltip is unaffected. */
   valueFormat?: 'percent' | 'tokens';

@@ -11,6 +11,7 @@ export {
   isArchitectDue,
   isDebtDue,
   isDone,
+  isRunning,
   parseCard,
   refineProgress,
   scan,

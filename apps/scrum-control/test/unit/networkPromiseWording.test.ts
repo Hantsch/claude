@@ -1,53 +1,64 @@
 /**
- * 019/D1 rewords the N1 "no outbound requests" promise to name a second opt-in exception (the
- * update check) alongside the first one (story 005's exact-context-window lookup). This pins
- * the wording in the three user-facing spots so a later edit cannot silently drop back to the
- * single-exception (or fully absolute) phrasing.
+ * The network promise has two requests and says so in three user-facing places: the daily update
+ * check (on by default, can be turned off) and the opt-in exact-context-window lookup. This pins
+ * the wording so a later edit cannot drift back to "off by default" or to "two exceptions".
+ * Whitespace is normalised and the TSX is read as text, so wrapping and JSX line breaks do not
+ * matter; the Settings sections may live in components/settings/.
  */
 
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-const OLD_SINGLE_EXCEPTION_PHRASES = [
-  'is the one exception, making exactly one outbound request while it is on',
-  'is the sole exception, making exactly one outbound request only while it is on',
-  'is the\n            only exception, making exactly one outbound request while it is turned on.',
-  'the exact-context-window lookup above is the',
-  'the one exception is the opt-in exact-context-window lookup, which makes exactly one\noutbound request while turned on and none otherwise.',
-];
+const norm = (text: string): string => text.replace(/\s+/g, ' ');
 
 async function read(path: string): Promise<string> {
-  return readFile(join(ROOT, path), 'utf8');
+  return norm(await readFile(join(ROOT, path), 'utf8'));
 }
 
-describe('N1 network promise wording (019/D1)', () => {
-  it('README.md no longer states the single-exception phrase, and names both exceptions', async () => {
+async function settingsSource(): Promise<string> {
+  const dir = 'src/renderer/components/settings';
+  let extra: string[] = [];
+  try {
+    extra = (await readdir(join(ROOT, dir))).filter((f) => f.endsWith('.tsx')).map((f) => `${dir}/${f}`);
+  } catch {
+    // the sections may still live in SettingsView.tsx alone
+  }
+  const parts = await Promise.all(['src/renderer/components/SettingsView.tsx', ...extra].map(read));
+  return parts.join(' ');
+}
+
+function expectNoOldPromise(text: string): void {
+  expect(text).not.toMatch(/off by default/i);
+  expect(text).not.toContain('two exceptions');
+}
+
+describe('network promise wording', () => {
+  it('README.md names the daily update check, the opt-in lookup and nothing else', async () => {
     const text = await read('README.md');
-    for (const phrase of OLD_SINGLE_EXCEPTION_PHRASES) {
-      expect(text).not.toContain(phrase);
-    }
-    expect(text).toContain('exact-context-window lookup and the optional');
-    expect(text).toContain('update check (both opt-in, off by default) are the two exceptions');
+    expectNoOldPromise(text);
+    expect(text).toContain(
+      'One request goes out by default: the daily update check against GitHub, which you can turn off under Settings → Updates.',
+    );
+    expect(text).toContain('The exact-context-window lookup is off until you turn it on. Nothing else leaves this machine.');
   });
 
-  it('docs/CONCEPT.md §10 limits the network to the two opt-in features', async () => {
+  it('docs/CONCEPT.md §10 limits the network to the update check and the opt-in lookup', async () => {
     const text = await read('docs/CONCEPT.md');
-    for (const phrase of OLD_SINGLE_EXCEPTION_PHRASES) {
-      expect(text).not.toContain(phrase);
-    }
-    expect(text).toContain('Network beyond the two opt-in features (self-update, exact context windows)');
+    expectNoOldPromise(text);
+    expect(text).toContain(
+      'Network beyond the update check (on by default, can be turned off) and the opt-in exact-context-window lookup.',
+    );
   });
 
-  it('SettingsView.tsx Diagnostics footer no longer states the single-exception phrase, and names both exceptions', async () => {
-    const text = await read('src/renderer/components/SettingsView.tsx');
-    for (const phrase of OLD_SINGLE_EXCEPTION_PHRASES) {
-      expect(text).not.toContain(phrase);
-    }
-    expect(text).toContain('the exact-context-window lookup above and the');
-    expect(text).toContain('update check are the two exceptions, each making its own request only while it is');
+  it('the Settings privacy note names the daily update check, the lookup and nothing else', async () => {
+    const text = await settingsSource();
+    expectNoOldPromise(text);
+    expect(text).toContain('the daily update check');
+    expect(text).toContain('exact-context-window lookup');
+    expect(text).toContain('Nothing else leaves this machine');
   });
 });

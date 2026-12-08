@@ -1,12 +1,12 @@
 /**
- * `formatUpdateStatusLine` — the Diagnostics state line for the opt-in self-update, extracted
+ * `formatUpdateStatusLine` — the Diagnostics state line for the self-update, extracted
  * from `SettingsView.tsx` so it is unit testable (this project's `test/unit/` has no
  * component-testing library). Covers up to date, downloading, ready, failed and disabled.
  */
 
 import { describe, expect, it } from 'vitest';
 import type { UpdateStatus } from '../../src/shared/ipc.ts';
-import { formatUpdatePhase, formatUpdateStatusLine } from '../../src/renderer/lib/updateStatusLine.ts';
+import { formatUpdatePhase, formatUpdateStatusLine, summarizeUpdate } from '../../src/renderer/lib/updateStatusLine.ts';
 
 const base: UpdateStatus = {
   enabled: true,
@@ -79,5 +79,59 @@ describe('formatUpdatePhase', () => {
 
   it('says checking while a check is in flight', () => {
     expect(formatUpdatePhase({ ...base, phase: 'checking' })).toBe('checking…');
+  });
+});
+
+describe('summarizeUpdate', () => {
+  const now = base.checkedAt! + 12 * 60_000;
+
+  it('says it is a dev run when there is no updater', () => {
+    const summary = summarizeUpdate(null, true, now);
+    expect(summary.headline).toBe('Updates are available in the installed app.');
+    expect(summary.tone).toBe('muted');
+    expect(summary.installVersion).toBeNull();
+  });
+
+  it('reads an idle, checked updater as up to date with the age of the check', () => {
+    const summary = summarizeUpdate(base, true, now);
+    expect(summary).toMatchObject({ tone: 'ok', headline: 'You are up to date', lastCheck: 'Last checked 12m ago' });
+  });
+
+  it('shows a download with its percentage as busy', () => {
+    const summary = summarizeUpdate(
+      { ...base, latestVersion: '1.1.0', updateAvailable: true, phase: 'downloading', downloadPercent: 40 },
+      true,
+      now,
+    );
+    expect(summary).toMatchObject({ tone: 'info', headline: 'Downloading v1.1.0 - 40 %', percent: 40, busy: true });
+  });
+
+  it('keeps the bar empty while the percentage is still unknown', () => {
+    const summary = summarizeUpdate({ ...base, phase: 'downloading', latestVersion: '1.1.0', downloadPercent: null }, true, now);
+    expect(summary.percent).toBe(0);
+    expect(summary.headline).toBe('Downloading v1.1.0');
+  });
+
+  it('offers the ready version for installation', () => {
+    const summary = summarizeUpdate({ ...base, phase: 'ready', readyVersion: '1.1.0', updateAvailable: true }, true, now);
+    expect(summary).toMatchObject({ tone: 'ok', headline: 'v1.1.0 is ready to install', installVersion: 'v1.1.0' });
+  });
+
+  it('names the reason of a failed check', () => {
+    const summary = summarizeUpdate({ ...base, lastOutcome: 'failed', lastError: 'request timed out' }, true, now);
+    expect(summary).toMatchObject({ tone: 'bad', headline: 'Last check failed: request timed out' });
+  });
+
+  it('says it never checked before the first check', () => {
+    expect(summarizeUpdate({ ...base, checkedAt: null }, true, now).lastCheck).toBe('Not checked yet');
+  });
+
+  it('says automatic updates are off when the setting is off, unless a download is ready', () => {
+    expect(summarizeUpdate({ ...base, enabled: false }, false, now)).toMatchObject({
+      tone: 'muted',
+      headline: 'Automatic updates are off',
+      lastCheck: null,
+    });
+    expect(summarizeUpdate({ ...base, phase: 'ready', readyVersion: '1.1.0' }, false, now).installVersion).toBe('v1.1.0');
   });
 });

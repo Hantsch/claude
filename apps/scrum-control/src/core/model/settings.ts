@@ -80,11 +80,9 @@ export interface ReadingSettings {
 }
 
 export interface UiSettings {
-  /** Popover stays open on blur and keeps the position it was dragged to (§8). */
-  popoverPinned: boolean;
-  /** Launch the app on OS login. */
+  /** Launch the app on OS login, minimized in the taskbar. */
   autostart: boolean;
-  /** Global keyboard shortcut to open the popover; `''` disables it. */
+  /** Global keyboard shortcut that brings the window forward (and minimizes it while focused); `''` disables it. */
   globalShortcut: string;
 }
 
@@ -140,12 +138,20 @@ export interface ContextWindowsSettings {
 }
 
 /**
- * Opt-in self-update settings (019). Off by default, so a fresh install stays exactly as
- * network-quiet as before this story: no update check runs, and nothing is downloaded, until
- * the user turns this on themselves.
+ * Self-update settings (019). On by default: the app checks for a new release once a day and
+ * downloads it in the background. Turning it off stops the check and the download; nothing
+ * else about the update depends on it.
  */
 export interface UpdateSettings {
   enabled: boolean;
+}
+
+/**
+ * The development folders whose projects the Projects view lists. Empty by default: the app
+ * offers the folders the active projects live in, and the user adds them.
+ */
+export interface RepositorySettings {
+  roots: string[];
 }
 
 /**
@@ -172,8 +178,10 @@ export interface AppSettings {
   indexHistoryOnStart: boolean;
   /** Opt-in exact context-window lookup (005). Read by `core/`. */
   contextWindows: ContextWindowsSettings;
-  /** Opt-in self-update (019). Read by `core/`. */
+  /** Self-update (019), on by default. Read by `core/`. */
   updates: UpdateSettings;
+  /** The development folders listed in the Projects view. */
+  repositories: RepositorySettings;
   /** Sessions in WSL distros. Read by `core/`. */
   wsl: WslSettings;
   /** One toggle per scrum notification kind (CONCEPT §8). Read by `core/projects`. */
@@ -224,8 +232,14 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
  *
  * v2: `waiting` split into `waiting`/`stale`, and the subagent budgets grew from 3 min to
  * 20/45 min accordingly (§6.2).
+ *
+ * v3: `updates.enabled` became on by default; a stored `false` was the old default, not a
+ * choice, so it is dropped and the new default applies.
  */
-export const SETTINGS_SCHEMA_VERSION = 2;
+export const SETTINGS_SCHEMA_VERSION = 3;
+
+/** Most repository folders kept; a longer list is cut. */
+export const MAX_REPOSITORY_ROOTS = 20;
 
 /** Per-tool budgets that v1 shipped, kept so v2 can tell them from a deliberate choice. */
 const V1_TOOL_DEFAULTS: Record<string, number> = { Agent: 180_000, Workflow: 180_000 };
@@ -253,7 +267,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     trayRecentMs: 30 * 60_000,
   },
   ui: {
-    popoverPinned: false,
     autostart: false,
     globalShortcut: 'Ctrl+Alt+S',
   },
@@ -262,7 +275,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     useOnlineTable: false,
   },
   updates: {
-    enabled: false,
+    enabled: true,
+  },
+  repositories: {
+    roots: [],
   },
   wsl: {
     enabled: true,
@@ -297,24 +313,63 @@ export function isSlowTool(thresholds: Thresholds, toolName: string | null): boo
  * The rule is deliberately narrow: only values that are *still* at a superseded default are
  * replaced. Someone who typed 90 s for `Agent` keeps their 90 s; someone who never touched
  * it gets the new budget. Anything already at the current version is returned untouched.
+ * Each step runs for every file older than the version that introduced it.
  */
 function migrate(payload: Record<string, unknown>): Record<string, unknown> {
   const version = typeof payload.schemaVersion === 'number' ? payload.schemaVersion : 1;
   if (version >= SETTINGS_SCHEMA_VERSION) return payload;
 
+  let migrated: Record<string, unknown> = payload;
+  if (version < 2) migrated = migrateToV2(migrated);
+  if (version < 3) migrated = migrateToV3(migrated);
+  return { ...migrated, schemaVersion: SETTINGS_SCHEMA_VERSION };
+}
+
+/** v1 to v2: subagent budgets still at the v1 default take the new one. */
+function migrateToV2(payload: Record<string, unknown>): Record<string, unknown> {
   const thresholds = payload.thresholds as Record<string, unknown> | undefined;
   const perTool = thresholds?.perToolWorkMs as Record<string, unknown> | undefined;
-  if (!perTool || typeof perTool !== 'object') return { ...payload, schemaVersion: SETTINGS_SCHEMA_VERSION };
+  if (!perTool || typeof perTool !== 'object') return payload;
 
   const migrated: Record<string, unknown> = { ...perTool };
   for (const [tool, v1Default] of Object.entries(V1_TOOL_DEFAULTS)) {
     if (migrated[tool] === v1Default) delete migrated[tool];
   }
-  return {
-    ...payload,
-    schemaVersion: SETTINGS_SCHEMA_VERSION,
-    thresholds: { ...thresholds, perToolWorkMs: migrated },
-  };
+  return { ...payload, thresholds: { ...thresholds, perToolWorkMs: migrated } };
+}
+
+/** v2 to v3: a stored `updates.enabled: false` was the old default, so the new default applies. */
+function migrateToV3(payload: Record<string, unknown>): Record<string, unknown> {
+  const updates = payload.updates as Record<string, unknown> | undefined;
+  if (!updates || typeof updates !== 'object' || updates.enabled !== false) return payload;
+  const { enabled: _old, ...rest } = updates;
+  return { ...payload, updates: rest };
+}
+
+/** Comparison key of a folder path: separators unified, trailing ones dropped, lower case. */
+function rootKey(path: string): string {
+  const unified = path.replace(/[\\/]+/g, '/').replace(/\/+$/, '');
+  return unified.toLowerCase().replace(/^\/wsl\$\//, '/wsl.localhost/');
+}
+
+/** Trimmed, non-empty, trailing separators removed, one entry per folder, at most the cap. */
+function cleanRoots(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    // A drive root such as `C:\` keeps its separator: without it the path names the drive's cwd.
+    const path = /^[A-Za-z]:[\\/]+$/.test(trimmed) ? trimmed : trimmed.replace(/[\\/]+$/, '');
+    if (!path) continue;
+    const key = rootKey(path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    roots.push(path);
+    if (roots.length >= MAX_REPOSITORY_ROOTS) break;
+  }
+  return roots;
 }
 
 /** Deep-merge persisted settings over the defaults, ignoring unknown/invalid values. */
@@ -328,6 +383,7 @@ export function mergeSettings(partial: unknown): AppSettings {
     ui: { ...DEFAULT_SETTINGS.ui },
     contextWindows: { ...DEFAULT_SETTINGS.contextWindows },
     updates: { ...DEFAULT_SETTINGS.updates },
+    repositories: { roots: [] },
     wsl: { ...DEFAULT_SETTINGS.wsl },
     scrumNotifications: { ...DEFAULT_SCRUM_NOTIFICATIONS },
   };
@@ -377,7 +433,6 @@ export function mergeSettings(partial: unknown): AppSettings {
 
   const u = p.ui as Record<string, unknown> | undefined;
   if (u && typeof u === 'object') {
-    if (typeof u.popoverPinned === 'boolean') base.ui.popoverPinned = u.popoverPinned;
     if (typeof u.autostart === 'boolean') base.ui.autostart = u.autostart;
     if (typeof u.globalShortcut === 'string') base.ui.globalShortcut = u.globalShortcut;
   }
@@ -391,6 +446,9 @@ export function mergeSettings(partial: unknown): AppSettings {
   if (upd && typeof upd === 'object') {
     if (typeof upd.enabled === 'boolean') base.updates.enabled = upd.enabled;
   }
+
+  const repos = p.repositories as Record<string, unknown> | undefined;
+  if (repos && typeof repos === 'object') base.repositories.roots = cleanRoots(repos.roots);
 
   const w = p.wsl as Record<string, unknown> | undefined;
   if (w && typeof w === 'object') {

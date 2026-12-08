@@ -1,28 +1,32 @@
 /**
- * One project in the Projects tab (CONCEPT §7): a compact row that expands into the
- * scrum-cockpit's pane lifted into a card - path and actions, the running sprint, the idle rows.
+ * One project in the Active view (CONCEPT section 7): a card whose collapsed row says what a
+ * glance needs - name, sprint band with its bar and goal, the chips that carry information, the
+ * session rollup, the trail age and the actions - and whose expanded body adds the path, the
+ * attention reasons, the running sprint or the release, the idle rows and the live sessions.
  */
 
 import { useState } from 'react';
 import type { ProjectView } from '../../../shared/ipc.ts';
 import { api } from '../../api.ts';
-import { milestoneLabel } from '../../lib/projectRows.ts';
+import { useAppData } from '../../data.tsx';
 import {
   architectRow,
   backlogText,
   compactRow,
-  compactSprintLine,
-  hasWslHost,
   nextRow,
   phaseRow,
   releaseRow,
   techDebtRow,
-  wslDistros,
   type Cell,
+  type RowChip,
   type Tone,
 } from '../../lib/projectCard.ts';
+import { milestoneLabel, wslDistros } from '../../lib/projectRows.ts';
 import { StatusRollup } from '../StatusRollup.tsx';
+import { Chip } from '../ui/Chip.tsx';
+import { Icon } from '../ui/Icon.tsx';
 import { Meter } from './Meter.tsx';
+import { SessionRows } from './SessionRows.tsx';
 import { SprintBlock } from './SprintBlock.tsx';
 
 function Row({
@@ -42,36 +46,63 @@ function Row({
   );
 }
 
-/** Opens the project's window or folder; an `ok: false` answer is shown on the card. */
+/** The project's actions. A failed one leaves its message in `message`, shown on the card. */
 export function useProjectActions(project: ProjectView): {
   message: string | null;
-  openWindow: () => void;
+  openInVsCode: () => void;
   openFolder: () => void;
 } {
   const [message, setMessage] = useState<string | null>(null);
+  const run = (action: (key: string) => Promise<{ ok: boolean; message: string }>): void => {
+    setMessage(null);
+    void action(project.key).then((result) => {
+      if (!result.ok) setMessage(result.message);
+    });
+  };
   return {
     message,
-    openWindow: () => {
-      setMessage(null);
-      void api.focusProject(project.key).then((result) => {
-        if (!result.ok) setMessage(result.message);
-      });
-    },
-    openFolder: () => {
-      setMessage(null);
-      void api.openProjectFolder(project.key).then((result) => {
-        if (!result.ok) setMessage(result.message);
-      });
-    },
+    openInVsCode: () => run((key) => api.openInVsCode(key)),
+    openFolder: () => run((key) => api.openProjectFolder(key)),
   };
 }
 
-/**
- * One project as a compact, expandable row (CONCEPT §7). Collapsed it is a single line on the
- * list's shared grid, so every project's sprint, release and meters line up in columns; a click
- * (or Enter / Space) opens the full card underneath - path, actions, the running sprint and the
- * idle rows. Works for `other` projects too: they simply have no scrum cells.
- */
+function CopyPath({ path }: { path: string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="pv-path"
+      title={`${path}\nClick to copy`}
+      onClick={() => {
+        void api.copyText(path).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      <Icon name={copied ? 'check' : 'copy'} size={12} />
+      <span className="ellipsis selectable">{copied ? 'Copied' : path}</span>
+    </button>
+  );
+}
+
+function ChipView({ chip }: { chip: RowChip }): React.JSX.Element {
+  return (
+    <Chip tone={chip.tone ?? undefined} title={chip.title ?? chip.label}>
+      <span className="pv-chip-label">{chip.label}</span>
+      {chip.text}
+    </Chip>
+  );
+}
+
+function BandText({ cell }: { cell: Cell }): React.JSX.Element {
+  return (
+    <span className={`pv-band-text ellipsis${cell.tone ? ` ${cell.tone}` : ''}`} title={cell.title ?? cell.text}>
+      {cell.text}
+    </span>
+  );
+}
+
 export function ProjectCard({
   project,
   now,
@@ -85,128 +116,127 @@ export function ProjectCard({
 }): React.JSX.Element {
   const scrum = project.scrum;
   const actions = useProjectActions(project);
-  const wsl = hasWslHost(project.hosts);
+  const { navigate } = useAppData();
+  const distros = wslDistros(project);
   const row = compactRow(scrum, now);
-  const sprintLine = expanded ? null : compactSprintLine(scrum);
   const reasons = project.attentionReasons;
+  const vsCodeLabel = project.hasWindow ? 'Bring forward' : 'Open in VS Code';
+  const subline = reasons[0] ?? project.path;
 
   return (
-    <section className={`pv-item${project.needsAttention ? ' attention' : ''}${expanded ? ' open' : ''}`}>
-      <div
-        className="pv-line"
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        title={reasons.length > 0 ? reasons.join('\n') : undefined}
-        onClick={onToggle}
-        onKeyDown={(event) => {
-          // Not for a key that bubbled up from the Open window button.
-          if (event.target !== event.currentTarget) return;
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onToggle();
-          }
-        }}
-      >
-        <span className={`pv-chev${expanded ? ' open' : ''}`} aria-hidden="true">
-          ▶
-        </span>
-        <span className="pv-c-name">
-          <span className="pv-name">{project.name}</span>
-          {wsl && (
-            <span className="pv-badge" title={`Sessions run in WSL: ${wslDistros(project.hosts).join(', ')}`}>
-              WSL
+    <section className={`card pv-card${project.needsAttention ? ' attention' : ''}${expanded ? ' open' : ''}`}>
+      <div className="pv-head" onClick={onToggle}>
+        <button type="button" className="pv-toggle" aria-expanded={expanded} title={expanded ? 'Collapse' : 'Expand'}>
+          <span className={`pv-chev${expanded ? ' open' : ''}`}>
+            <Icon name="chevron-right" size={14} />
+          </span>
+          <span className="pv-id">
+            <span className="pv-name-line">
+              <span className="pv-name ellipsis" title={project.name}>
+                {project.name}
+              </span>
+              {distros.length > 0 && (
+                <Chip tone="muted" title={`Sessions run in WSL: ${distros.join(', ')}`}>
+                  WSL
+                </Chip>
+              )}
+              {project.needsAttention && (
+                <span className="pv-flag" title={reasons.join('\n')} role="img" aria-label={`${reasons.length} need attention`}>
+                  <Icon name="alert" size={14} />
+                </span>
+              )}
             </span>
-          )}
-          {reasons.length > 0 && (
-            <span className="pv-flag" aria-label={`${reasons.length} need attention`}>
-              ⚠
-            </span>
-          )}
-        </span>
-        <CellView cell={row.sprint} className="pv-c-sprint" />
-        <span className="pv-c-bar">
-          {row.percent !== null && (
-            <span className="pv-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.percent}>
-              <span className="pv-bar-fill" style={{ width: `${row.percent}%` }} />
-            </span>
-          )}
-        </span>
-        <span className="pv-c-title" title={row.title ?? undefined}>
-          {row.title ?? (scrum ? '' : project.path)}
-        </span>
-        <CellView cell={row.release} className="pv-c-release" />
-        <CellView cell={row.debt} className="pv-c-debt" />
-        <CellView cell={row.architect} className="pv-c-arch" />
-        <span className="pv-c-sessions">
-          {project.statusCounts.length > 0 && <StatusRollup counts={project.statusCounts} />}
-        </span>
-        <span className={`pv-c-age${row.stalled ? ' warn' : ''}`}>{row.age}</span>
-        <span className="pv-c-actions">
-          {project.hasWindow && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                actions.openWindow();
-              }}
-              title="Bring this project's VS Code window forward"
+            <span
+              className={`pv-sub ellipsis${reasons.length > 0 ? ' attention' : ''}`}
+              title={reasons.length > 0 ? reasons.join('\n') : project.path}
             >
-              Open window
-            </button>
-          )}
-        </span>
-      </div>
-      {sprintLine && (
-        // Part of the row: a click here toggles it too. The expanded card shows the full stepper.
-        <div className="pv-subline" onClick={onToggle}>
-          <ol className="pv-ministeps" aria-label="Sprint phase">
-            {sprintLine.steps.map((step) => (
-              <li
-                key={step.phase}
-                className={`pv-ministep ${step.state}`}
-                aria-current={step.state === 'current' ? 'step' : undefined}
+              {subline}
+              {reasons.length > 1 ? ` (+${reasons.length - 1})` : ''}
+            </span>
+          </span>
+        </button>
+
+        <div className="pv-band">
+          <div className="pv-band-line">
+            <BandText cell={row.sprint} />
+            {row.percent !== null && (
+              <span
+                className="pv-bar"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={row.percent}
+                title={`${row.percent}%`}
               >
-                {step.state === 'done' ? '✓ ' : ''}
-                {step.label}
-              </li>
-            ))}
-          </ol>
-          {sprintLine.chips && (
-            <ul className="pv-minichips" aria-label="Stories">
-              {sprintLine.chips.map((chip) => (
-                <li key={chip.id} className={`pv-chip ${chip.state}`} title={chip.title}>
-                  {chip.text}
-                </li>
-              ))}
-            </ul>
+                <span className="pv-bar-fill" style={{ width: `${row.percent}%` }} />
+              </span>
+            )}
+          </div>
+          <span className="pv-goal ellipsis" title={row.title ?? undefined}>
+            {row.title ?? ''}
+          </span>
+        </div>
+
+        <div className="pv-chips-cell">
+          {row.chips.map((chip) => (
+            <ChipView key={chip.key} chip={chip} />
+          ))}
+        </div>
+
+        <div className="pv-sessions">
+          {project.statusCounts.length > 0 ? (
+            <StatusRollup counts={project.statusCounts} />
+          ) : (
+            <span className="pv-none">no session</span>
           )}
         </div>
+
+        <span className={`pv-age tabular${row.stalled ? ' stalled' : ''}`} title="Last line of the sprint trail">
+          {row.age ?? ''}
+        </span>
+
+        <div className="pv-actions" onClick={(event) => event.stopPropagation()}>
+          <button
+            type="button"
+            className="btn small pv-act-main"
+            title={project.hasWindow ? "Bring this project's VS Code window forward" : 'Start VS Code on this folder'}
+            onClick={actions.openInVsCode}
+          >
+            <Icon name="vscode" size={12} />
+            <span className="pv-act-label">{vsCodeLabel}</span>
+          </button>
+          <button type="button" className="btn small ghost pv-act-icon" title="Open folder" aria-label="Open folder" onClick={actions.openFolder}>
+            <Icon name="folder" size={12} />
+          </button>
+          <button
+            type="button"
+            className="btn small ghost pv-act-icon"
+            title="Details"
+            aria-label="Details"
+            onClick={() => navigate({ tab: 'projects', projectKey: project.key })}
+          >
+            <Icon name="external" size={12} />
+          </button>
+        </div>
+      </div>
+
+      {actions.message && (
+        <div className="pv-message" role="alert">
+          <Icon name="alert" size={12} />
+          <span>{actions.message}</span>
+        </div>
       )}
-      {actions.message && !expanded && <div className="pv-line-message">{actions.message}</div>}
 
       {expanded && (
         <div className="pv-body">
           <div className="pv-body-head">
-            <span className="pv-path" title={project.path}>
-              {project.path}
-            </span>
-            <span className="pv-actions">
-              <button type="button" onClick={actions.openFolder} title="Show the folder in Explorer">
-                Open folder
-              </button>
-            </span>
+            <CopyPath path={project.path} />
+            {reasons.map((reason) => (
+              <Chip key={reason} tone="warn">
+                {reason}
+              </Chip>
+            ))}
           </div>
-          {reasons.length > 0 && (
-            <div className="pv-reasons">
-              {reasons.map((reason) => (
-                <span key={reason} className="pv-reason">
-                  ⚠ {reason}
-                </span>
-              ))}
-            </div>
-          )}
-          {actions.message && <div className="pv-reasons">{actions.message}</div>}
           {scrum?.error && (
             <div className="pv-error">Could not read the project&rsquo;s ai-scrum state: {scrum.error}</div>
           )}
@@ -230,18 +260,15 @@ export function ProjectCard({
               <IdleRows project={project} />
             </div>
           )}
+          {project.sessions.length > 0 && (
+            <div className="pv-sessions-block">
+              <h3 className="card-title">Sessions</h3>
+              <SessionRows sessions={project.sessions} now={now} />
+            </div>
+          )}
         </div>
       )}
     </section>
-  );
-}
-
-function CellView({ cell, className }: { cell: Cell | null; className: string }): React.JSX.Element {
-  if (!cell) return <span className={className} />;
-  return (
-    <span className={`${className}${cell.tone ? ` ${cell.tone}` : ''}`} title={cell.title ?? undefined}>
-      {cell.text}
-    </span>
   );
 }
 
@@ -258,7 +285,7 @@ function IdleRows({ project }: { project: ProjectView }): React.JSX.Element | nu
   return (
     <dl className="pv-rows">
       <Row label="Phase" tone={phase.tone}>
-        {phase.text}
+        <span title={phase.full}>{phase.text}</span>
         {milestone && (
           <span className="pv-detail" title={milestone}>
             {milestone}

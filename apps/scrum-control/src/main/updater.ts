@@ -1,5 +1,5 @@
 /**
- * The `electron-updater` side of the opt-in self-update — the only file that imports it.
+ * The `electron-updater` side of the self-update (on by default, switched off in Settings) — the only file that imports it.
  *
  * Scrum Control is installed per user by an NSIS installer. A release carries that installer,
  * its `.blockmap` (for differential downloads) and `latest.yml` (version, file name, SHA-512).

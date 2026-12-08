@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cardAnswerLines } from '../../src/core/scrum/parser.ts';
 import type { ProjectView } from '../../src/core/projects/types.ts';
+import type { RepoProject, RepoState } from '../../src/core/repository/types.ts';
 import type { ScrumCard } from '../../src/core/scrum/types.ts';
 import {
   NO_FILTER,
@@ -9,6 +10,7 @@ import {
   answerNote,
   answerSummary,
   applyFilter,
+  cardSources,
   inboxCounts,
   inboxItems,
   inboxKey,
@@ -73,6 +75,24 @@ function project(name: string, cards: ScrumCard[], over: Partial<ProjectView> = 
   };
 }
 
+const EMPTY_REPO: RepoState = { roots: [], suggestions: [], projects: [], scanning: false, scannedAt: null, errors: [] };
+
+function repoProject(name: string, cards: ScrumCard[]): RepoProject {
+  const path = `c:\\dev\\${name}`;
+  return {
+    key: `c:/dev/${name.toLowerCase()}`,
+    path,
+    name,
+    root: 'c:\\dev',
+    group: '',
+    hasGit: true,
+    branch: 'main',
+    hasScrum: true,
+    scrum: scrumSummary(path, { cards }),
+    error: null,
+  };
+}
+
 const PROJECTS = [
   project('wow-market', [
     card({ id: 'A008', created: '2026-12-01' }),
@@ -88,8 +108,34 @@ const PROJECTS = [
   project('claude', []),
 ];
 
-const items = (later: Record<string, number> = {}): InboxItem[] => inboxItems(PROJECTS, later, NOW);
+const items = (later: Record<string, number> = {}): InboxItem[] => inboxItems(cardSources(PROJECTS, EMPTY_REPO), later, NOW);
 const ids = (list: readonly InboxItem[]): string[] => list.map((item) => item.card.id);
+
+describe('the sources of the inbox', () => {
+  it('adds the cards of a project that only the repository knows, without a window', () => {
+    const repo: RepoState = { ...EMPTY_REPO, projects: [repoProject('quiet', [card({ id: 'A100', title: 'Rename the branch?' })])] };
+    const sources = cardSources(PROJECTS, repo);
+    expect(sources.map((source) => source.name)).toEqual(['wow-market', 'Hantsch-MMO', 'notes', 'claude', 'quiet']);
+    const listed = inboxItems(sources, {}, NOW).filter((item) => item.projectName === 'quiet');
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ key: 'c:/dev/quiet#A100', hasWindow: false });
+    expect(inboxProjects(inboxItems(sources, {}, NOW)).map((p) => p.name)).toContain('quiet');
+  });
+
+  it('counts a project in both lists once, and the active state wins', () => {
+    const stale = repoProject('wow-market', [card({ id: 'A999', title: 'Only in the repository scan' })]);
+    const sources = cardSources(PROJECTS, { ...EMPTY_REPO, projects: [stale] });
+    expect(sources.filter((source) => source.key === 'c:/dev/wow-market')).toHaveLength(1);
+    const listed = inboxItems(sources, {}, NOW).filter((item) => item.projectKey === 'c:/dev/wow-market');
+    expect(ids(listed)).toEqual(['A008', 'A003']);
+    expect(listed.every((item) => item.hasWindow)).toBe(true);
+  });
+
+  it('is empty without projects', () => {
+    expect(cardSources([], EMPTY_REPO)).toEqual([]);
+    expect(inboxItems([], {}, NOW)).toEqual([]);
+  });
+});
 
 describe('the inbox lists', () => {
   it('collects the cards of every project, keyed by project and id', () => {

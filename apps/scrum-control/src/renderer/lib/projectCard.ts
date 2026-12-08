@@ -48,16 +48,28 @@ export function meter(value: number, limit: number): Meter | null {
   return { cells: METER_CELLS, filled: Math.min(METER_CELLS, filled), fraction, tone };
 }
 
-export function phaseRow(scrum: ProjectScrumSummary): Row {
+/** How much of a roadmap's phase line a card shows; some roadmaps keep a whole paragraph there. */
+export const PHASE_MAX_CHARS = 90;
+
+/** The start of `text`, cut at a word boundary where one is near, with an ellipsis. */
+function shortened(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  const kept = space > max * 0.6 ? cut.slice(0, space) : cut;
+  return `${kept.replace(/[\s,;:(·-]+$/u, '')}…`;
+}
+
+/** `full` is the whole phase line, present only when `text` shows just its start. */
+export function phaseRow(scrum: ProjectScrumSummary): Row & { full?: string } {
   if (scrum.phase === null) return { text: 'no roadmap', tone: 'dim' };
   const total = scrum.milestonesTotal;
   const milestones = `${scrum.milestonesDone}/${total} milestone${total === 1 ? '' : 's'}`;
   // A roadmap far from the template can hand back a table rule (`---`) as the phase name.
   if (!/[\p{L}\p{N}]/u.test(scrum.phase)) return { text: milestones, tone: null };
-  return {
-    text: `${scrum.phase} · ${milestones}`,
-    tone: null,
-  };
+  const name = shortened(scrum.phase, PHASE_MAX_CHARS);
+  const row: Row = { text: `${name} · ${milestones}`, tone: null };
+  return name === scrum.phase ? row : { ...row, full: scrum.phase };
 }
 
 /** `roadmap-check` -> `roadmap check`. */
@@ -222,70 +234,6 @@ function deliverablesOf(focus: { deliverablesDone: number; deliverablesTotal: nu
   return { done, total, meter: { cells, filled, fraction: done / total, tone: 'ok' } };
 }
 
-// --- The popover's phase strip ---
-
-/**
- * Short names for the phases that are not current, so all six fit one popover line. Three letters,
- * not two: `Rl` reads as `RI` in the UI font.
- */
-const PHASE_SHORT: Record<StepperPhase, string> = {
-  clarify: 'Cla',
-  refine: 'Ref',
-  build: 'Bld',
-  gate: 'Gate',
-  review: 'Rev',
-  release: 'Rel',
-};
-
-export interface StripStep extends Step {
-  /** The full name for the current phase, the short one for the others. */
-  text: string;
-}
-
-/**
- * The popover row's compact sprint state: the sprint id, all six phases by name - the current one
- * in full, the others short, done ones ticked - and, while it builds, the stories done:
- * `S23 ✓Cla ✓Ref [Build 4/6] Gate Rev Rel`. Null without a running sprint or phase 4; the row then shows
- * its band line (`no sprint`).
- */
-export interface PhaseStrip {
-  sprintId: string;
-  steps: StripStep[];
-  /** `Build`, `Refine`, `Planned`, `Done`, `Release` - shown on its own only when no step is current. */
-  label: string;
-  /** `4/6` stories done, only in Build. */
-  count: string | null;
-  /** Every phase with its state, for the tooltip. */
-  title: string;
-}
-
-export function phaseStrip(scrum: ProjectScrumSummary | null): PhaseStrip | null {
-  if (!scrum) return null;
-  const sprint = scrum.sprint;
-  let id: string;
-  let phase: ScrumSprintPhase;
-  let count: string | null = null;
-  if (sprint) {
-    id = sprint.id;
-    phase = sprint.phase;
-    if (phase === 'build') count = `${sprint.storiesDone}/${sprint.storiesTotal}`;
-  } else if (scrum.releasing) {
-    id = scrum.releasing.id;
-    phase = 'release';
-  } else {
-    return null;
-  }
-  const steps = stepper(phase).map((step) => ({
-    ...step,
-    text: step.state === 'current' ? step.label : PHASE_SHORT[step.phase],
-  }));
-  const label = phase[0]!.toUpperCase() + phase.slice(1);
-  const title = steps
-    .map((step) => (step.state === 'done' ? `✓ ${step.label}` : step.state === 'current' ? `● ${step.label}` : step.label))
-    .join(' · ');
-  return { sprintId: id, steps, label, count, title };
-}
-
 function minutesText(minutes: number): string {
   const whole = Math.max(1, Math.round(minutes));
   if (whole < 60) return `${whole} min`;
@@ -323,20 +271,9 @@ export function sprintHeadline(sprint: ScrumSprint): string {
   return `${sprint.id} ${phase} · ${sprint.progress.done}/${sprint.progress.total} ${sprint.progress.unit}`;
 }
 
-// --- Head ---
-
-export function hasWslHost(hosts: readonly string[]): boolean {
-  return hosts.some((host) => host.startsWith('wsl:'));
-}
-
-/** Distro names of the WSL hosts, for the badge's tooltip. */
-export function wslDistros(hosts: readonly string[]): string[] {
-  return hosts.filter((host) => host.startsWith('wsl:')).map((host) => host.slice('wsl:'.length));
-}
-
 // --- The compact row ---
 
-/** One cell of a project's one-line row. */
+/** One cell of a project's row: the sprint band. */
 export interface Cell {
   text: string;
   tone: Tone | null;
@@ -344,9 +281,21 @@ export interface Cell {
   title: string | null;
 }
 
+/** One small chip of a row: the release verdict, the tech debt, the architect cadence. */
+export interface RowChip {
+  key: 'release' | 'debt' | 'architect';
+  /** `Release`, `Debt`, `Architect`: what the figure is about. */
+  label: string;
+  text: string;
+  /** Amber is kept for "needs you": only a failed or unverified release and a reached limit carry a tone. */
+  tone: 'ok' | 'warn' | 'bad' | 'info' | null;
+  title: string | null;
+}
+
 /**
- * The Projects tab's collapsed row: one line per project, every cell already worded. The
- * expanded card below it still shows everything; this is what fits a glance across all of them.
+ * The Active view's collapsed row, every cell already worded: the sprint band with its bar and
+ * goal, the chips that carry information, the trail age. The expanded card below it still shows
+ * everything; this is what fits a glance across all of them.
  */
 export interface CompactRow {
   /** `S14 Build · 4/12 stories`, `S41 Release`, or `no sprint` (dim). */
@@ -355,28 +304,55 @@ export interface CompactRow {
   percent: number | null;
   /** The sprint's title, else the milestone; null when neither is known. */
   title: string | null;
-  release: Cell | null;
-  debt: Cell | null;
-  architect: Cell | null;
+  /** Release, debt and architect chips, only those that say something. */
+  chips: RowChip[];
   /** Age of the last trail line (`4m ago`), null without one. */
   age: string | null;
   stalled: boolean;
 }
 
-function meterTone(row: MeterRow): Tone | null {
-  if (row.due) return 'bad';
-  return row.meter && row.meter.tone !== 'ok' ? row.meter.tone : null;
+/**
+ * The chips of a row. Release: nothing while it is not tracked. Tech debt: nothing while the
+ * count is zero. Architect: nothing without a cadence or while no story has come since the last
+ * review (and none is due).
+ */
+export function rowChips(scrum: ProjectScrumSummary): RowChip[] {
+  const chips: RowChip[] = [];
+  const release = releaseRow(scrum);
+  if (release.tone !== 'dim') {
+    const tone = release.tone === 'ok' || release.tone === 'bad' || release.tone === 'warn' || release.tone === 'info' ? release.tone : null;
+    chips.push({ key: 'release', label: 'Release', text: release.text.replace(/^[✓✗]\s*/u, ''), tone, title: release.detail });
+  }
+  const debt = techDebtRow(scrum);
+  if (scrum.techDebt.count > 0 || debt.due) {
+    chips.push({
+      key: 'debt',
+      label: 'Debt',
+      text: debt.text.replace(' · no limit', ''),
+      tone: debt.due ? 'bad' : null,
+      title: 'Tech debt: open items / limit',
+    });
+  }
+  const architect = architectRow(scrum);
+  if (architect && (scrum.architect.since > 0 || architect.due)) {
+    chips.push({
+      key: 'architect',
+      label: 'Architect',
+      text: architect.text,
+      tone: architect.due ? 'bad' : null,
+      title: `Stories since the last architecture review / cadence · ${architect.lastReview}`,
+    });
+  }
+  return chips;
 }
 
 export function compactRow(scrum: ProjectScrumSummary | null, now: number): CompactRow {
   if (!scrum) {
     return {
-      sprint: { text: '—', tone: 'dim', title: 'No ai-scrum state in this folder' },
+      sprint: { text: 'no ai-scrum', tone: 'dim', title: 'No ai-scrum state in this folder' },
       percent: null,
       title: null,
-      release: null,
-      debt: null,
-      architect: null,
+      chips: [],
       age: null,
       stalled: false,
     };
@@ -392,53 +368,22 @@ export function compactRow(scrum: ProjectScrumSummary | null, now: number): Comp
   } else if (scrum.releasing) {
     sprintCell = { text: `${scrum.releasing.id} Release`, tone: 'info', title: 'phase 4 running' };
   } else {
-    sprintCell = { text: 'no sprint', tone: 'dim', title: null };
+    const next = scrum.nextPlanned;
+    sprintCell = {
+      text: next ? `no sprint · next ${next.id}` : 'no sprint',
+      tone: 'dim',
+      title: next ? nextRow(scrum).text : null,
+    };
   }
-
-  const release = releaseRow(scrum);
-  const debt = techDebtRow(scrum);
-  const architect = architectRow(scrum);
 
   return {
     sprint: sprintCell,
     percent,
     title: sprint?.title || scrum.releasing?.title || milestoneLabel(scrum),
-    release: { text: release.text, tone: release.tone, title: release.detail },
-    debt: { text: debt.text, tone: meterTone(debt), title: 'Tech debt: open items / limit' },
-    architect: architect
-      ? {
-          text: architect.text,
-          tone: meterTone(architect),
-          title: `Stories since the last architecture review / cadence · ${architect.lastReview}`,
-        }
-      : null,
+    chips: rowChips(scrum),
     age: sprint && sprint.trailAt !== null ? formatAge(Math.max(0, now - sprint.trailAt)) : null,
     stalled: scrum.attention.stalled,
   };
-}
-
-/**
- * The collapsed row's second line: where the sprint stands in its six phases and, while it
- * builds, every story as a chip. Null without a running sprint or phase 4; a phase-4 release
- * that outlived its sprint shows the stepper at Release.
- */
-export interface CompactSprintLine {
-  steps: Step[];
-  /** The stories as chips while the sprint builds; null in every other phase. */
-  chips: StoryChip[] | null;
-}
-
-export function compactSprintLine(scrum: ProjectScrumSummary | null): CompactSprintLine | null {
-  if (!scrum) return null;
-  const sprint = scrum.sprint;
-  if (sprint) {
-    return {
-      steps: stepper(sprint.phase),
-      chips: sprint.phase === 'build' && sprint.stories.length > 0 ? storyChips(sprint) : null,
-    };
-  }
-  if (scrum.releasing) return { steps: stepper('release'), chips: null };
-  return null;
 }
 
 /** Which projects are expanded, read back from storage. Anything unreadable is "none". */

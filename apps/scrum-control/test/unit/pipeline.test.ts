@@ -1196,7 +1196,14 @@ describe('engine', () => {
 
     const engine = new ControlEngine({
       adapter: makeAdapter(tree, new FakeProbe(new Set(livePids))),
-      settings: mergeSettings({ ...DEFAULT_SETTINGS, indexHistoryOnStart: true }),
+      // The premise is the first pass. A tick re-derives a cached snapshot as alive, because the
+      // scripted probe vouches for the pids signal 0 reads as dead - so on a slow disk, where the
+      // index takes longer than the 5 s tick, the default would turn the ended sessions back.
+      settings: mergeSettings({
+        ...DEFAULT_SETTINGS,
+        indexHistoryOnStart: true,
+        reading: { ...DEFAULT_SETTINGS.reading, tickIntervalMs: 60_000 },
+      }),
     });
     const done = historyDone(engine);
     await engine.start();

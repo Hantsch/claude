@@ -1,6 +1,6 @@
 # Contributing
 
-Scrum Control is a fork of claude-control 1.1.1 that adds the ai-scrum view. All commands below
+Scrum Control is a fork of claude-control 1.1.1 that adds the ai-scrum view and a window to control projects from. All commands below
 run from `apps/scrum-control` inside the repository.
 
 ## Documents
@@ -24,7 +24,7 @@ npm ci
 
 npm run cli            # print the live session list and exit
 npm run cli -- --watch # keep printing status changes
-npm run dev            # run the tray app with hot reload
+npm run dev            # run the app with hot reload
 npm run package        # build release\ScrumControl-Setup-<version>.exe (+ .blockmap, latest.yml)
 
 npm test               # vitest with fixtures, including the N2 read-only check and the one-write rule
@@ -33,14 +33,34 @@ npm run typecheck      # tsc for the Node side and the renderer
 npm run icons          # rebuild assets/icons from the SVG masters in assets/icon-src
 ```
 
-Useful flags when starting the app from a terminal:
+One Scrum Control runs per data folder, and a dev run uses the same folder as the installed app
+(`%APPDATA%\scrum-control`). So while the installed app is running, `npm run dev` ends at once
+with a line that says so: quit the installed app first, or start the dev run on an isolated
+profile (below) to have both side by side. Run these commands in a Windows terminal, not in WSL.
+
+A dev run has its own AppUserModelID (`solutions.aidu.scrum-control.dev`), so the taskbar shows
+it as "Scrum Control" with the app icon and it never claims the installed app's ID. Dev runs
+before that used the installed app's ID, and Electron left a Start Menu shortcut behind that
+still carries it: if the taskbar shows the installed app as "Electron" with Electron's logo,
+delete `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Electron.lnk` (Electron writes it again,
+with the dev ID, when a dev run shows a toast).
+
+Useful flags when starting the app from a terminal (the view is one of `inbox`, `active`,
+`projects`, `settings`; anything else means the default):
 
 ```powershell
-ScrumControl.exe --show            # open the main window immediately
-ScrumControl.exe --show inbox      # ...on the Inbox tab
-ScrumControl.exe --show history    # ...on the History tab
-ScrumControl.exe --show popover    # open the tray popover
+ScrumControl.exe --show projects   # open on the Projects view
+$env:CC_SHOW_WINDOW = 'inbox'; npm run dev   # the same through the environment, in a dev run
 ```
+
+For checks that must not touch your own settings, start an isolated profile:
+
+```powershell
+$env:SCRUM_CONTROL_DATA_DIR = "$env:TEMP\sc-check"; npm run dev
+```
+
+The directory becomes the data dir (its own `settings.json`), the `scrum-control://` protocol is
+not registered and the login item is not touched.
 
 ```
 src/
@@ -51,8 +71,9 @@ src/
 │  ├─ store/             SessionStore behind a repository interface
 │  ├─ watch/             chokidar with a 250 ms trailing debounce
 │  ├─ scrum/             per-project ai-scrum state, read through plugins/scrum-cockpit/hooks/scan.ts
+│  ├─ repository/        the projects of the development folders and a project's detail
 │  └─ hosts/             Windows and WSL roots, WSL liveness and path mapping
-├─ main/        Electron: tray, toasts, window focus, IPC, settings
+├─ main/        Electron: the window and its taskbar icon, toasts, window focus, IPC, settings, VS Code launch
 ├─ renderer/    React; a pure view, no filesystem access
 ├─ shared/      the IPC contract
 └─ cli/         the command-line printout

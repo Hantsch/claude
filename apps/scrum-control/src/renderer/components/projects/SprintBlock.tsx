@@ -13,7 +13,9 @@ import {
   timeLeftText,
   trailLine,
 } from '../../lib/projectCard.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { Meter } from './Meter.tsx';
+import '../../projects-view.css';
 
 export function SprintBlock({
   sprint,
@@ -44,7 +46,7 @@ export function SprintBlock({
             className={`pv-step ${step.state}`}
             aria-current={step.state === 'current' ? 'step' : undefined}
           >
-            {step.state === 'done' ? '✓ ' : ''}
+            {step.state === 'done' && <Icon name="check" size={12} />}
             {step.label}
           </li>
         ))}

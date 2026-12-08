@@ -1,0 +1,143 @@
+/**
+ * One project of the Projects view as a tile: name and live dot, version and WSL chips, branch,
+ * the sprint's band line, progress with the current milestone, and a foot of counts. The whole
+ * tile is one real button (Enter and Space open the page); the quick actions sit beside it and
+ * fade in on hover or focus without taking any room from the content.
+ */
+
+import type { HubProject } from '../../lib/repoModel.ts';
+import { attentionNotes, liveText } from '../../lib/repoModel.ts';
+import { Chip } from '../ui/Chip.tsx';
+import { Icon } from '../ui/Icon.tsx';
+import { Progress } from '../ui/Progress.tsx';
+import { LiveDot } from './parts.tsx';
+
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** Why the tile is amber, for its chip's tooltip. */
+function needsTitle(project: HubProject): string {
+  const reasons = attentionNotes(project.scrum, project.active);
+  const holding = project.cards.holding > 0 ? [`${plural(project.cards.holding, 'card')} hold work`] : [];
+  return [...holding, ...reasons].join(', ');
+}
+
+export function ProjectTile({
+  project,
+  onOpen,
+  onVsCode,
+  onFolder,
+}: {
+  project: HubProject;
+  onOpen: () => void;
+  onVsCode: () => void;
+  onFolder: () => void;
+}): React.JSX.Element {
+  const { scrum, progress, cards, stories } = project;
+  const live = liveText(project);
+  const where = project.elsewhere ? project.path.replace(/[\\/][^\\/]*$/, '') : '';
+  return (
+    <li className="rp-tile">
+      <button
+        type="button"
+        className={`card clickable rp-main${project.needsMe ? ' attention' : ''}`}
+        onClick={onOpen}
+        title={`${project.path}${live === null ? '' : `\n${live}`}`}
+        aria-label={`${project.name}${project.needsMe ? ', needs you' : ''}`}
+      >
+        <span className="rp-top">
+          <LiveDot project={project} />
+          <span className="rp-name ellipsis">{project.name}</span>
+        </span>
+
+        <span className="rp-chips">
+          {project.hasScrum ? (
+            <Chip tone="info" title="ai-scrum version">
+              ai-scrum{scrum?.version != null ? ` ${scrum.version}` : ''}
+            </Chip>
+          ) : (
+            <Chip tone="muted">no ai-scrum</Chip>
+          )}
+          {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
+          {project.needsMe && (
+            <Chip tone="warn" title={needsTitle(project)}>
+              needs you
+            </Chip>
+          )}
+        </span>
+
+        <span className="rp-where ellipsis" title={project.branch ?? undefined}>
+          {project.branch !== null ? (
+            <>
+              <Icon name="branch" size={12} />
+              {project.branch}
+            </>
+          ) : (
+            <span className="rp-faint">no branch</span>
+          )}
+          {where !== '' && <span className="rp-faint rp-parent"> in {where}</span>}
+        </span>
+
+        {project.error !== null ? (
+          <span className="rp-band rp-bad ellipsis" title={project.error}>
+            <Icon name="alert" size={12} /> could not read
+          </span>
+        ) : (
+          scrum !== null && (
+            <span className="rp-band ellipsis" title={scrum.bandLine}>
+              {scrum.bandLine === '' ? 'no sprint' : scrum.bandLine}
+            </span>
+          )
+        )}
+
+        {progress !== null && (
+          <span className="rp-prog">
+            <Progress value={progress.done} max={progress.total} tone={progress.done >= progress.total ? 'ok' : undefined} />
+            <span className="rp-prog-text">
+              <span className="ellipsis tabular">{progress.label}</span>
+              {project.milestone !== null && (
+                <span className="ellipsis rp-faint" title={project.milestone}>
+                  {project.milestone}
+                </span>
+              )}
+            </span>
+          </span>
+        )}
+
+        <span className="rp-foot">
+          {project.hasScrum ? (
+            <>
+              <span className={`ellipsis tabular${cards.holding > 0 ? ' rp-amber' : cards.open === 0 ? ' rp-faint' : ''}`}>
+                {cards.open === 0
+                  ? 'no cards'
+                  : cards.holding > 0
+                    ? `${plural(cards.open, 'card')} - ${cards.holding} hold work`
+                    : plural(cards.open, 'card')}
+              </span>
+              <span className="ellipsis tabular rp-right" title="Open stories, and those in no sprint">
+                {stories.open === 0 ? (
+                  <span className="rp-faint">no open stories</span>
+                ) : (
+                  <>
+                    {stories.open} open
+                    {stories.unassigned > 0 && <span className="rp-faint"> - {stories.unassigned} unassigned</span>}
+                  </>
+                )}
+              </span>
+            </>
+          ) : (
+            <span className="ellipsis rp-faint">{live ?? 'Plain folder'}</span>
+          )}
+        </span>
+      </button>
+
+      <span className="rp-actions">
+        <button type="button" className="icon-btn" title="Open in VS Code" aria-label={`Open ${project.name} in VS Code`} onClick={onVsCode}>
+          <Icon name="vscode" />
+        </button>
+        <button type="button" className="icon-btn" title="Open folder" aria-label={`Open the folder of ${project.name}`} onClick={onFolder}>
+          <Icon name="folder" />
+        </button>
+      </span>
+    </li>
+  );
+}

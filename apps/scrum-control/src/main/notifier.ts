@@ -16,6 +16,7 @@ import type { NotificationSettings } from '../core/model/settings.ts';
 import { STATUS_LABEL } from '../core/model/status.ts';
 import type { SessionId, StatusTransition } from '../core/model/types.ts';
 import { NotificationGate, firstSentence } from '../core/state/notifications.ts';
+import { scrumToastsToShow } from '../core/scrum/events.ts';
 import type { ScrumNotification } from '../core/scrum/types.ts';
 import { clampLabel, sessionLabel, waitingOnText } from '../shared/presentation.ts';
 import { toastIcon, toastIconUri } from './icon-assets.ts';
@@ -53,10 +54,11 @@ export class Notifier {
   /**
    * Scrum toasts (CONCEPT section 8): the same app identity and the same toast layout as the
    * session toasts. The toggles and the once-per-key dedupe are decided upstream, in the projects
-   * service; this only renders. Clicking the toast or its button focuses the project's window.
+   * service; the master switch (`notifications.enabled`) silences them like the session toasts.
+   * Clicking the toast or its button focuses the project's window.
    */
   handleScrum(notifications: readonly ScrumNotification[]): void {
-    for (const notification of notifications) this.showScrum(notification);
+    for (const notification of scrumToastsToShow(notifications, this.deps.settings())) this.showScrum(notification);
   }
 
   private showScrum(notification: ScrumNotification): void {

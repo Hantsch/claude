@@ -28,6 +28,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
   app: {},
   clipboard: {},
+  dialog: {},
   shell: {},
 }));
 
@@ -79,6 +80,10 @@ describe('ipc wiring', () => {
     const mainSource = read(dirPath('../../src/main'));
     const sent = new Set<string>();
     for (const m of mainSource.matchAll(/webContents\.send\(\s*'(cc:[^']+)'/g)) sent.add(m[1]!);
+    for (const m of mainSource.matchAll(/webContents\.send\(\s*IPC\.(\w+)/g)) {
+      const channel = (IPC as Record<string, unknown>)[m[1]!];
+      if (typeof channel === 'string') sent.add(channel);
+    }
     for (const m of mainSource.matchAll(/\bbroadcast\(\s*IPC\.(\w+)/g)) {
       const channel = (IPC as Record<string, unknown>)[m[1]!];
       if (typeof channel === 'string') sent.add(channel);
@@ -86,5 +91,32 @@ describe('ipc wiring', () => {
 
     expect(h.subscribed.size, 'no subscriptions recorded').toBeGreaterThan(0);
     expect([...h.subscribed].filter((c) => !sent.has(c))).toEqual([]);
+  });
+
+  it('every channel of the contract is either handled in main or sent by main, and nothing else is handled', async () => {
+    const mainSource = read(dirPath('../../src/main'));
+    const sent = new Set<string>();
+    for (const m of mainSource.matchAll(/(?:webContents\.send|broadcast)\(\s*IPC\.(\w+)/g)) {
+      const channel = (IPC as Record<string, unknown>)[m[1]!];
+      if (typeof channel === 'string') sent.add(channel);
+    }
+    const contract = new Set(Object.values(IPC) as string[]);
+    expect([...contract].filter((c) => !h.handled.has(c) && !sent.has(c))).toEqual([]);
+    expect([...h.handled].filter((c) => !contract.has(c))).toEqual([]);
+  });
+
+  it('the preload exposes every method of the RendererApi, and no renderer call goes to a removed one', async () => {
+    const api = h.exposed.api!;
+    const expected = [
+      'getProjects', 'onProjectsChanged', 'getRepository', 'refreshRepository', 'onRepositoryChanged',
+      'getProjectDetail', 'focusProject', 'openInVsCode', 'openProjectFolder', 'focusSession', 'acknowledge',
+      'acknowledgeAll', 'answerCard', 'reopenCard', 'discussCard', 'getInboxLater', 'setCardLater',
+      'getCardEvidence', 'openCardEvidence', 'onInboxLaterChanged', 'getSettings', 'setSettings',
+      'resetSettings', 'onSettingsChanged', 'getShortcutStatus', 'onShortcutStatusChanged', 'pickFolder',
+      'diagnostics', 'getHostRoots', 'refreshModelWindows', 'refreshUpdateCheck', 'installUpdate',
+      'onUpdateStatusChanged', 'refresh', 'copyText', 'quit', 'windowMinimize', 'windowToggleMaximize',
+      'windowClose', 'getWindowState', 'onWindowStateChanged', 'onNavigate',
+    ];
+    expect(Object.keys(api).sort()).toEqual([...expected].sort());
   });
 });

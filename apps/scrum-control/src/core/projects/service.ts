@@ -52,6 +52,11 @@ export interface ProjectsServiceOptions {
   alivePids?: (pids: readonly number[]) => Promise<ReadonlySet<number>>;
   /** The folders VS Code itself knows (`createVsCodeFolderReader`). Must be cheap and must not throw. Default: none. */
   vscodeFolders?: () => VsCodeFolders;
+  /**
+   * More folders a VS Code window title may name: the repository projects, which have neither a
+   * Claude lock nor a session. Must be cheap and must not throw. Default: none.
+   */
+  extraKnownPaths?: () => readonly string[];
 }
 
 export interface ProjectsServiceEvents {
@@ -67,6 +72,7 @@ export class ProjectsService {
   private readonly listWindows: () => readonly TopLevelWindow[] | null;
   private readonly alivePids: (pids: readonly number[]) => Promise<ReadonlySet<number>>;
   private readonly vscodeFolders: () => VsCodeFolders;
+  private readonly extraKnownPaths: () => readonly string[];
 
   private projects: ProjectView[] = [];
   private openFolders: OpenFolder[] = [];
@@ -94,6 +100,7 @@ export class ProjectsService {
     this.alivePids =
       options.alivePids ?? (async (pids) => new Set(pids.filter((pid) => isAliveSync(pid))));
     this.vscodeFolders = options.vscodeFolders ?? (() => NO_VSCODE_FOLDERS);
+    this.extraKnownPaths = options.extraKnownPaths ?? (() => []);
   }
 
   on<K extends keyof ProjectsServiceEvents>(event: K, listener: ProjectsServiceEvents[K]): this {
@@ -195,11 +202,17 @@ export class ProjectsService {
         vscode = NO_VSCODE_FOLDERS;
       }
     }
+    let extra: readonly string[] = [];
+    try {
+      extra = this.extraKnownPaths();
+    } catch {
+      extra = [];
+    }
     this.openFolders = findOpenFolders({
       locks,
       alivePids: alive,
       windows,
-      knownPaths: [...snapshot.projects.map((project) => project.path), ...vscode.known],
+      knownPaths: [...snapshot.projects.map((project) => project.path), ...vscode.known, ...extra],
       openedPaths: vscode.opened,
     });
 

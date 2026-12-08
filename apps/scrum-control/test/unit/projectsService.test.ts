@@ -177,6 +177,35 @@ describe('ProjectsService projects', () => {
     expect(h.service.getProjects()[0]).toMatchObject({ name: 'Hantsch-MMO', hasWindow: true, windowPid: 7 });
   });
 
+  it('finds a window by its title for a repository project named through extraKnownPaths, and survives it throwing', async () => {
+    const kingdom = 'c:\\development\\Hantsch\\T-T-Agent-Kingdom';
+    const build = (extraKnownPaths: () => readonly string[]) => {
+      const monitor = new FakeMonitor();
+      monitor.data = summaryMap(plainSummary(kingdom));
+      const service = new ProjectsService({
+        engine: new FakeEngine(),
+        monitor: monitor as unknown as ProjectsMonitor,
+        settings: () => ({ scrumNotifications: { ...DEFAULT_SETTINGS.scrumNotifications } }),
+        listWindows: () => [
+          { handle: '1', pid: 7, processName: 'Code.exe', title: 'notes.md - T-T-Agent-Kingdom - Visual Studio Code' },
+        ],
+        alivePids: async (pids) => new Set(pids),
+        extraKnownPaths,
+      });
+      return service;
+    };
+
+    const found = build(() => [kingdom]);
+    await found.start();
+    expect(found.getProjects().map((p) => [p.name, p.hasWindow])).toEqual([['T-T-Agent-Kingdom', true]]);
+
+    const broken = build(() => {
+      throw new Error('boom');
+    });
+    await broken.start();
+    expect(broken.getProjects()).toEqual([]);
+  });
+
   it('survives a window enumeration that throws, falling back to the locks', async () => {
     const h = harness();
     h.engine.locks = [lock(100, CLAUDE)];

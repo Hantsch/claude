@@ -3,80 +3,58 @@
  *
  * The renderer is a pure view: all derivation happens in main and the renderer receives
  * finished view models. It has no filesystem access (`contextIsolation: true`,
- * `nodeIntegration: false`), so this file is the entire surface between the two worlds.
+ * `nodeIntegration: false`), so this file is the entire surface between the two worlds:
+ * the projects (active ones and those of the repository folders), their cards, the settings,
+ * the updates and the window controls of the frameless main window.
  *
  * Only `import type` from `core/` appears here — no core code is bundled into the renderer.
  */
 
 import type { AppSettings } from '../core/model/settings.ts';
-import type { SessionStatus, TrayState } from '../core/model/status.ts';
-import type { ProjectSection, ProjectView, TrayProjectsState, TrayTile } from '../core/projects/types.ts';
-import type { ProjectScrumSummary, ScrumCard, ScrumNotificationToggles } from '../core/scrum/types.ts';
-import type { ProjectGroup } from '../core/state/aggregate.ts';
+import type { SessionStatus } from '../core/model/status.ts';
+import type { ProjectSection, ProjectView } from '../core/projects/types.ts';
 import type {
-  ContextPressure,
-  HiddenCause,
-  HiddenSessions,
-  HistoryEntry,
-  HistoryQuery,
-  HostId,
-  ProjectRef,
-  SessionDetail,
-  SessionId,
-  SessionRun,
-  SessionView,
-  SubagentMetrics,
-  SubagentNode,
-} from '../core/model/types.ts';
+  MilestoneState,
+  MilestoneView,
+  ProjectDetail,
+  ProjectScrumDetail,
+  RepoProject,
+  RepoState,
+  RootSuggestion,
+  SprintState,
+  SprintView,
+  StoryView,
+} from '../core/repository/types.ts';
+import type { ProjectScrumSummary, ScrumCard, ScrumNotificationToggles } from '../core/scrum/types.ts';
+import type { ContextPressure, HostId, ProjectRef, SessionId, SessionView } from '../core/model/types.ts';
 
 export type {
   AppSettings,
   ContextPressure,
-  HiddenCause,
-  HiddenSessions,
-  HistoryEntry,
-  HistoryQuery,
   HostId,
-  ProjectGroup,
+  MilestoneState,
+  MilestoneView,
+  ProjectDetail,
   ProjectRef,
+  ProjectScrumDetail,
   ProjectScrumSummary,
   ProjectSection,
   ProjectView,
+  RepoProject,
+  RepoState,
+  RootSuggestion,
   ScrumCard,
   ScrumNotificationToggles,
-  SessionDetail,
   SessionId,
-  SessionRun,
   SessionStatus,
   SessionView,
-  SubagentMetrics,
-  SubagentNode,
-  TrayProjectsState,
-  TrayState,
-  TrayTile,
+  SprintState,
+  SprintView,
+  StoryView,
 };
 
-/** Everything the UI needs to render the live surfaces. Structured-clone safe. */
-export interface AppState {
-  sessions: SessionView[];
-  /** What the tray surfaces show — in flight, unacknowledged, or recent (§6.5). */
-  traySessions: SessionView[];
-  groups: ProjectGroup[];
-  trayState: TrayState;
-  attention: number;
-  projects: ProjectRef[];
-  at: number;
-  indexingHistory: boolean;
-  historyCount: number;
-  /** Live sessions the list filters removed — so a count can say what is not on screen. */
-  hidden: HiddenSessions;
-}
-
-export interface HistoryPage {
-  entries: HistoryEntry[];
-  total: number;
-  indexing: boolean;
-}
+/** The views of the main window, in the order of its navigation rail (Settings last). */
+export type MainTab = 'inbox' | 'active' | 'projects' | 'settings';
 
 /** How the window for a session was found — reported back so the UI can be honest (§7). */
 export type FocusMethod = 'vscode' | 'process-chain' | 'none';
@@ -95,15 +73,23 @@ export interface FocusResult {
 }
 
 /**
- * Payload of the `cc:navigate` message the main window listens on: which tab to show and,
- * for "Show in Claude Control" on a popover row, which session to select once it is there.
- * An object rather than the bare tab string it used to be, so the two travel together — the
- * window may still be opening when the request is made, and a second message would race it.
+ * Payload of the `cc:navigate` message the main window listens on: which view to show and,
+ * once it is there, what to select. An object rather than the bare tab string, so the parts
+ * travel together — the window may still be opening when the request is made, and a second
+ * message would race it.
  */
 export interface NavigateTarget {
-  tab: 'inbox' | 'projects' | 'sessions' | 'history' | 'settings';
-  /** Session to select on arrival; `null` leaves the current selection alone. */
-  sessionId: SessionId | null;
+  tab: MainTab;
+  /** Projects view: the project page to open. Inbox: the project to filter by. */
+  projectKey: string | null;
+  /** Inbox: the card to select, `<projectKey>#<cardId>`. */
+  cardKey: string | null;
+}
+
+/** What the custom title bar needs to know about the main window. */
+export interface WindowState {
+  maximized: boolean;
+  focused: boolean;
 }
 
 /** Shape returned by `ShortcutManager.status()` (§main/shortcuts.ts). */
@@ -114,7 +100,7 @@ export interface ShortcutStatus {
 }
 
 /**
- * Outcome of registering `claude-control://` with `app.setAsDefaultProtocolClient` (D4/D1 of
+ * Outcome of registering `scrum-control://` with `app.setAsDefaultProtocolClient` (D4/D1 of
  * story 013) — a discriminated union rather than a formatted string, so a failure can be told
  * apart from a path by callers (e.g. Settings → Diagnostics). Defined here, not in
  * `main/toast-protocol.ts`, because this file is also part of the renderer's TS project
@@ -198,7 +184,7 @@ export interface CardActionResult {
 /** The cards snoozed with "Later": `<projectKey>#<cardId>` to the time the snooze ends (ms). */
 export type InboxLater = Record<string, number>;
 
-/** What `openProjectFolder` reports back. */
+/** What `openProjectFolder` and `openInVsCode` report back. */
 export interface ProjectActionResult {
   ok: boolean;
   /** Human-readable outcome, shown verbatim when `ok` is false. */
@@ -214,48 +200,45 @@ export interface DiagnosticsInfo {
   focusBackend: string;
   platform: string;
   /**
-   * The exe path registered for `claude-control://` toast buttons (D4/D5) — e.g. Jump or Mute
+   * The exe path registered for `scrum-control://` toast buttons (D4/D5) — e.g. Jump or Mute
    * this session on Windows. Lets a user tell whether it still points at an exe that has since
    * moved or been deleted.
    */
   protocolTarget: ProtocolRegistration;
   /** Status of the opt-in exact-context-window table (story 005, D3/D6). Null with no data dir. */
   modelWindows: ModelWindowStatus | null;
-  /** Status of the opt-in self-update. Null where no update is possible (dev, unpackaged). */
+  /** Status of the self-update. Null where no update is possible (dev, unpackaged). */
   updates: UpdateStatus | null;
 }
 
 export const IPC = {
   // renderer → main (invoke)
-  getState: 'cc:get-state',
-  getHistory: 'cc:get-history',
-  getDetail: 'cc:get-detail',
+  getProjects: 'cc:get-projects',
+  getRepository: 'cc:get-repository',
+  refreshRepository: 'cc:refresh-repository',
+  getProjectDetail: 'cc:get-project-detail',
+  focusProject: 'cc:focus-project',
+  openInVsCode: 'cc:open-in-vscode',
+  openProjectFolder: 'cc:open-project-folder',
   focusSession: 'cc:focus-session',
   acknowledge: 'cc:acknowledge',
   acknowledgeAll: 'cc:acknowledge-all',
-  dismiss: 'cc:dismiss',
-  dismissAll: 'cc:dismiss-all',
-  setSessionMuted: 'cc:set-session-muted',
   getSettings: 'cc:get-settings',
   setSettings: 'cc:set-settings',
   resetSettings: 'cc:reset-settings',
   getShortcutStatus: 'cc:get-shortcut-status',
+  pickFolder: 'cc:pick-folder',
   refresh: 'cc:refresh',
-  reindexHistory: 'cc:reindex-history',
   copyText: 'cc:copy-text',
-  revealPath: 'cc:reveal-path',
-  openMainWindow: 'cc:open-main-window',
-  openSessionDetail: 'cc:open-session-detail',
-  closeDetailWindow: 'cc:close-detail-window',
-  closePopover: 'cc:close-popover',
   diagnostics: 'cc:diagnostics',
   quit: 'cc:quit',
+  windowMinimize: 'cc:window-minimize',
+  windowToggleMaximize: 'cc:window-toggle-maximize',
+  windowClose: 'cc:window-close',
+  getWindowState: 'cc:get-window-state',
   refreshModelWindows: 'cc:refresh-model-windows',
   refreshUpdateCheck: 'cc:refresh-update-check',
   installUpdate: 'cc:install-update',
-  getProjects: 'cc:get-projects',
-  focusProject: 'cc:focus-project',
-  openProjectFolder: 'cc:open-project-folder',
   getHostRoots: 'cc:get-host-roots',
   answerCard: 'cc:answer-card',
   reopenCard: 'cc:reopen-card',
@@ -266,65 +249,44 @@ export const IPC = {
   openCardEvidence: 'cc:open-card-evidence',
 
   // main → renderer (send)
-  stateChanged: 'cc:state-changed',
-  historyChanged: 'cc:history-changed',
   settingsChanged: 'cc:settings-changed',
   shortcutStatusChanged: 'cc:shortcut-status',
   projectsChanged: 'cc:projects-changed',
+  repositoryChanged: 'cc:repository-changed',
   updateStatusChanged: 'cc:update-status',
   inboxLaterChanged: 'cc:inbox-later-changed',
+  windowStateChanged: 'cc:window-state',
+  navigate: 'cc:navigate',
 } as const;
 
 /** Shape exposed on `window.claudeControl` by the preload script. */
 export interface RendererApi {
-  getState(): Promise<AppState>;
-  getHistory(query: HistoryQuery): Promise<HistoryPage>;
-  getDetail(id: SessionId): Promise<SessionDetail>;
+  // projects
+  /** The active projects: those with an open VS Code window or a live session (CONCEPT section 3). */
+  getProjects(): Promise<ProjectView[]>;
+  onProjectsChanged(listener: (projects: ProjectView[]) => void): () => void;
+  /** The projects of the configured repository folders. */
+  getRepository(): Promise<RepoState>;
+  /** Runs a refresh and resolves with its result. */
+  refreshRepository(): Promise<RepoState>;
+  onRepositoryChanged(listener: (state: RepoState) => void): () => void;
+  /** A fresh read of one project, active or from a repository folder; null for an unknown key. */
+  getProjectDetail(key: string): Promise<ProjectDetail | null>;
+  /** Brings the project's VS Code window forward (by pid and title). */
+  focusProject(key: string): Promise<FocusResult>;
+  /** Brings the project's VS Code window forward, or starts VS Code on its folder. */
+  openInVsCode(key: string): Promise<ProjectActionResult>;
+  /** Opens the project's folder in Explorer. */
+  openProjectFolder(key: string): Promise<ProjectActionResult>;
+
+  // sessions
   focusSession(id: SessionId): Promise<FocusResult>;
-  /** Mark one session as seen in its current status, clearing it from the tray badge. */
+  /** Mark one session as seen in its current status, clearing it from the attention count. */
   acknowledge(id: SessionId): Promise<void>;
   /** Mark every live session as seen. */
   acknowledgeAll(): Promise<void>;
-  /**
-   * "Mark as seen" from the popover: acknowledge the session *and* take it off the tray
-   * surfaces right away, until it produces news again.
-   */
-  dismiss(id: SessionId): Promise<void>;
-  /** "Mark all as seen" — `dismiss` for every live session. */
-  dismissAll(): Promise<void>;
-  /** Mute or unmute toast notifications for one session (§6.6). */
-  setSessionMuted(id: SessionId, muted: boolean): Promise<void>;
-  getSettings(): Promise<AppSettings>;
-  setSettings(settings: AppSettings): Promise<AppSettings>;
-  resetSettings(): Promise<AppSettings>;
-  getShortcutStatus(): Promise<ShortcutStatus>;
-  refresh(): Promise<void>;
-  reindexHistory(): Promise<void>;
-  copyText(text: string): Promise<void>;
-  revealPath(path: string): Promise<void>;
-  /** `sessionId` selects that session in the Sessions tab once the window is up. */
-  openMainWindow(tab?: 'inbox' | 'projects' | 'sessions' | 'history' | 'settings', sessionId?: SessionId): Promise<void>;
-  openSessionDetail(id: SessionId): Promise<void>;
-  closeDetailWindow(): Promise<void>;
-  closePopover(): Promise<void>;
-  diagnostics(): Promise<DiagnosticsInfo>;
-  quit(): Promise<void>;
-  /** Forces an immediate fetch of the exact-context-window table (Settings toggle, D6). */
-  refreshModelWindows(): Promise<ModelWindowStatus | null>;
-  /** Forces an immediate self-update check (Settings). Resolves once a download it started is done. */
-  refreshUpdateCheck(): Promise<UpdateStatus | null>;
-  /** Quits, installs the downloaded update and restarts. False when nothing is downloaded. */
-  installUpdate(): Promise<boolean>;
-  /** Check and download progress, pushed by main. */
-  onUpdateStatusChanged(listener: (status: UpdateStatus) => void): () => void;
-  /** The overview's projects: scrum projects first, then the rest (CONCEPT section 3). */
-  getProjects(): Promise<ProjectView[]>;
-  /** Brings the project's VS Code window forward (by pid and title). */
-  focusProject(key: string): Promise<FocusResult>;
-  /** Opens the project's folder in Explorer. */
-  openProjectFolder(key: string): Promise<ProjectActionResult>;
-  /** The Claude state roots in use, Windows first - for Settings -> Diagnostics. */
-  getHostRoots(): Promise<HostRootInfo[]>;
+
+  // cards
   /**
    * Answers a card: writes the reply under `## Answer` of the card's file and sets
    * `status: answered`. The one write the app makes into a project (CONCEPT §11).
@@ -332,7 +294,7 @@ export interface RendererApi {
   answerCard(projectKey: string, cardId: string, reply: CardReply): Promise<CardActionResult>;
   /** Takes an answer back: `status: open`, `## Answer` empty again. */
   reopenCard(projectKey: string, cardId: string): Promise<CardActionResult>;
-  /** Brings the project's VS Code window forward and copies a line that names the card. */
+  /** Brings the project's VS Code window forward (or starts VS Code) and copies a line that names the card. */
   discussCard(projectKey: string, cardId: string): Promise<CardActionResult>;
   /** The cards snoozed with "Later". Kept in the app, never written to a project. */
   getInboxLater(): Promise<InboxLater>;
@@ -342,9 +304,40 @@ export interface RendererApi {
   /** Opens an evidence file of a card with its default app. */
   openCardEvidence(projectKey: string, cardId: string, index: number): Promise<CardActionResult>;
   onInboxLaterChanged(listener: (later: InboxLater) => void): () => void;
-  onProjectsChanged(listener: (projects: ProjectView[]) => void): () => void;
-  onStateChanged(listener: (state: AppState) => void): () => void;
-  onHistoryChanged(listener: (info: { count: number; done: boolean }) => void): () => void;
+
+  // settings
+  getSettings(): Promise<AppSettings>;
+  setSettings(settings: AppSettings): Promise<AppSettings>;
+  resetSettings(): Promise<AppSettings>;
   onSettingsChanged(listener: (settings: AppSettings) => void): () => void;
+  getShortcutStatus(): Promise<ShortcutStatus>;
   onShortcutStatusChanged(listener: (status: ShortcutStatus) => void): () => void;
+  /** A native folder dialog; null when cancelled. */
+  pickFolder(): Promise<string | null>;
+
+  // updates and diagnostics
+  diagnostics(): Promise<DiagnosticsInfo>;
+  /** The Claude state roots in use, Windows first - for Settings -> Diagnostics. */
+  getHostRoots(): Promise<HostRootInfo[]>;
+  /** Forces an immediate fetch of the exact-context-window table (Settings toggle, D6). */
+  refreshModelWindows(): Promise<ModelWindowStatus | null>;
+  /** Forces an immediate self-update check (Settings). Resolves once a download it started is done. */
+  refreshUpdateCheck(): Promise<UpdateStatus | null>;
+  /** Quits, installs the downloaded update and restarts. False when nothing is downloaded. */
+  installUpdate(): Promise<boolean>;
+  /** Check and download progress, pushed by main. */
+  onUpdateStatusChanged(listener: (status: UpdateStatus) => void): () => void;
+
+  // app and window
+  /** Re-reads sessions, the active projects' scrum state and the repository. */
+  refresh(): Promise<void>;
+  copyText(text: string): Promise<void>;
+  quit(): Promise<void>;
+  windowMinimize(): Promise<void>;
+  windowToggleMaximize(): Promise<void>;
+  windowClose(): Promise<void>;
+  getWindowState(): Promise<WindowState>;
+  onWindowStateChanged(listener: (state: WindowState) => void): () => void;
+  /** Main asks the window to show a view (and select something in it). */
+  onNavigate(listener: (target: NavigateTarget) => void): () => void;
 }
