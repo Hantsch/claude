@@ -428,12 +428,64 @@ export function parseAnswer(body: string[], optionCount: number): CardAnswer | n
   if (start < 0) return null
   const first = (body[start] ?? '').trim()
   const rest = body.slice(start + 1)
-  const picked = Number(/^(\d+)[.)]?(?:\s|$)/.exec(first)?.[1] ?? 0)
+  // `2. JSON only` or a bare `2`; `2 things are missing` is free text.
+  const picked = Number(/^(\d+)(?:[.)](?:\s|$)|$)/.exec(first)?.[1] ?? 0)
   if (picked >= 1 && picked <= optionCount) return { option: picked, isDone: false, note: blocks(rest) }
-  const done = /^done\b[\s.!:,;\u2014\u2013-]*(.*)$/i.exec(first)
+  // `Done`, `Done.` or `Done, but …`; `Done is not possible` is free text.
+  const done = /^done(?:\s*[.!:,;\u2014\u2013-]\s*(.*))?$/i.exec(first)
   if (done !== null) return { option: null, isDone: true, note: blocks([done[1] ?? '', ...rest]) }
   return { option: null, isDone: false, note: blocks(body.slice(start)) }
 }
+
+// What the user answers with: an option of a `decide` card, `Done` for a `do` or `look` card,
+// each with an optional note, or free text.
+export type CardReply = { option: number; note?: string } | { isDone: true; note?: string } | { text: string }
+
+// The lines of `## Answer` for a reply, in the shape `parseAnswer` reads: the choice first,
+// the note below it. Empty when the reply names no option of the card or holds no text. A
+// note line may not start a heading: the section would end there.
+export function cardAnswerLines(card: Pick<Card, 'options'>, reply: CardReply): string[] {
+  const text = (value: string | undefined) =>
+    lines(value ?? '')
+      .map(l => l.trim().replace(/^#+\s*/, ''))
+      .filter(l => l !== '')
+  if ('text' in reply) return text(reply.text)
+  if ('option' in reply) {
+    const option = card.options.find(o => o.number === reply.option)
+    return option === undefined ? [] : [`${option.number}. ${option.label}`, ...text(reply.note)]
+  }
+  return ['Done', ...text(reply.note)]
+}
+
+// The card's text with `status` set and the body of `## Answer` replaced, every other byte
+// kept. Null when the text has no frontmatter: it is no card.
+function withCardState(text: string, status: string, answer: string[]): string | null {
+  const front = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^---[ \t]*\r?$/m.exec(text)
+  if (front === null || front.index !== 0) return null
+  const nl = text.includes('\r\n') ? '\r\n' : '\n'
+  const line = /^(status:[ \t]*)[^\s#]*(.*?)(\r?)$/m
+  const head = line.test(front[0])
+    ? front[0].replace(line, (_all, key: string, rest: string, cr: string) => `${key}${status}${rest}${cr}`)
+    : front[0].replace(/---[ \t]*\r?$/, `status: ${status}${nl}---`)
+  const rest = text.slice(front[0].length)
+  const body = answer.length === 0 ? '' : `${nl}${answer.join(nl)}${nl}`
+  const heading = /^##[ \t]+Answer\b[^\n]*(?:\n|$)/m.exec(rest)
+  if (heading === null) {
+    return `${head}${rest}${rest === '' || rest.endsWith('\n') ? '' : nl}${nl}## Answer${nl}${body}`
+  }
+  const start = heading.index + heading[0].length
+  const next = /^##[ \t]/m.exec(rest.slice(start))
+  const tail = next === null ? '' : `${nl}${rest.slice(start + next.index)}`
+  const title = heading[0].endsWith('\n') ? heading[0] : `${heading[0]}${nl}`
+  return `${head}${rest.slice(0, heading.index)}${title}${body}${tail}`
+}
+
+// The card answered: `status: answered` and the lines under `## Answer`.
+export const withCardAnswer = (text: string, answer: string[]) =>
+  answer.length === 0 ? null : withCardState(text, 'answered', answer)
+
+// The answer taken back: `status: open` and `## Answer` empty again.
+export const withoutCardAnswer = (text: string) => withCardState(text, 'open', [])
 
 // One card, `<asks>/A007-export-format.md`: frontmatter, `# <title>` and the fixed sections
 // Context, Task, Evidence and Answer (ai-scrum's `asks/README.md`). Null for a closed card;

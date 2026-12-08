@@ -3,6 +3,7 @@ import type { On } from 'claude-code'
 
 import {
   activeSprint,
+  cardAnswerLines,
   currentMilestone,
   indexCount,
   isArchitectDue,
@@ -23,6 +24,8 @@ import {
   unplannedMilestones,
   unplannedStories,
   updateHints,
+  withCardAnswer,
+  withoutCardAnswer,
   withProfileValue,
 } from '../hooks/scan'
 import type { Reader } from '../hooks/scan'
@@ -1206,9 +1209,61 @@ test('an answer: an option by its number, Done, or free text', () => {
   })
   // No such option, or a `do` card: free text, the first line included.
   expect(parseAnswer(['4. something else'], 3)).toEqual({ option: null, isDone: false, note: ['4. something else'] })
+  // A sentence that only starts like a choice is none.
+  expect(parseAnswer(['2 things are missing'], 3)?.option).toBeNull()
+  expect(parseAnswer(['Done is not possible here'], 0)?.isDone).toBe(false)
   expect(parseAnswer(['Neither: wait for', 'the partner.'], 3)).toEqual({
     option: null,
     isDone: false,
     note: ['Neither: wait for the partner.'],
   })
+})
+
+test('an answer is written into the card: the status, the lines under Answer, and nothing else', () => {
+  const card = parseCard('docs/asks/A007-release-run.md', DECIDE_CARD)
+  expect(card).not.toBeNull()
+  if (card === null) return
+
+  // The lines are what parseAnswer reads back; a note line cannot open a heading.
+  expect(cardAnswerLines(card, { option: 2, note: ' ## but only on main \n\nand say so in the log ' })).toEqual([
+    "2. The PR's last run",
+    'but only on main',
+    'and say so in the log',
+  ])
+  expect(cardAnswerLines(card, { isDone: true })).toEqual(['Done'])
+  expect(cardAnswerLines(card, { text: 'Neither.\nWait for the partner.' })).toEqual(['Neither.', 'Wait for the partner.'])
+  expect(cardAnswerLines(card, { option: 9 })).toEqual([])
+  expect(cardAnswerLines(card, { text: '  ' })).toEqual([])
+
+  const answered = withCardAnswer(DECIDE_CARD, cardAnswerLines(card, { option: 2, note: 'only on main' }))
+  expect(answered).toBe(
+    DECIDE_CARD.replace('status: open', 'status: answered').replace(
+      '## Answer\n',
+      "## Answer\n\n2. The PR's last run\nonly on main\n",
+    ),
+  )
+  expect(parseCard('docs/asks/A007-release-run.md', answered ?? '')).toMatchObject({
+    status: 'answered',
+    answer: { option: 2, isDone: false, note: ['only on main'] },
+  })
+  // Taken back: the card as it was.
+  expect(withoutCardAnswer(answered ?? '')).toBe(DECIDE_CARD)
+  expect(withCardAnswer(DECIDE_CARD, [])).toBeNull()
+
+  // CRLF stays CRLF, a comment on the status line stays, and an answer already there is replaced.
+  expect(withCardAnswer(LOOK_CARD.replace('status: answered', 'status: open # open | answered | closed'), ['Done'])).toBe(
+    LOOK_CARD.replace('status: answered', 'status: answered # open | answered | closed').replace(
+      /## Answer[\s\S]*$/,
+      '## Answer\r\n\r\nDone\r\n',
+    ),
+  )
+  // A section after Answer stays where it is; a card without the heading gets one.
+  expect(withCardAnswer('---\nid: A1\nstatus: open\n---\n\n# T\n\n## Answer\n\n## Log\n\nx\n', ['Done'])).toBe(
+    '---\nid: A1\nstatus: answered\n---\n\n# T\n\n## Answer\n\nDone\n\n## Log\n\nx\n',
+  )
+  expect(withCardAnswer('---\nid: A1\n---\n\n# T', ['Done'])).toBe(
+    '---\nid: A1\nstatus: answered\n---\n\n# T\n\n## Answer\n\nDone\n',
+  )
+  // No frontmatter: no card.
+  expect(withCardAnswer('# T\n\n## Answer\n', ['Done'])).toBeNull()
 })
