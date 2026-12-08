@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 4.15.0 — 2026-12-08
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - **Cards: what waits on you is one small file in a list, not a sentence in a story, a review or
   the roadmap.** New folder `docs/asks/` (profile key `asks-path`) with one card per request:
   `A007-<slug>.md` with `kind` (`decide`, `do`, `look`), `status` (`open`, `answered`, `closed`),
