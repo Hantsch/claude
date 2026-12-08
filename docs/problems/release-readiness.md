@@ -7,8 +7,8 @@ sprint's end and its release (§8).*
 **Status:** open — C1–C6, C8, C9 shipped since ai-scrum 4.10.0 (`/release-check`); C10–C13 shipped in
 tech-rules 2.7.0 and built into T-T-Agent-Kingdom (`0cc93eb`); C16–C18 built into tech-rules and
 ai-scrum (under `## Unreleased`, not yet released); C19 rejected ·
-**Incidents:** 11 (I1–I11) · **Last:** I11, 2026-11-19, wow-market-guide (released on the fifth
-merge) ·
+**Incidents:** 12 (I1–I12) · **Last:** I12, 2026-11-22, T-T-Agent-Kingdom (deploy stopped twice
+at the sudo prompt, released on the third run) ·
 **Next:** release tech-rules and ai-scrum, then `/tech-rules:setup` in the four Electron projects
 and `/ai-scrum:setup` in the ai-scrum projects (§6), then count green cycles (§1); for I10:
 `/tech-rules:setup` and `/test-review all` in T-T-Agent-Kingdom (§6)
@@ -50,6 +50,7 @@ Oldest first; append new rows at the bottom. Mechanisms: §3.
 | I9 | 10-30 | claude-control PR dev→main, head `e70e7af` ([validate](https://github.com/Hantsch/claude-control/actions/runs/41064355449)) | Check release notes: "'## Unreleased' in CHANGELOG.md is empty … would release 1.1.2 (patch), but the notes are not ready" | S07: `releasable: yes · e70e7af · npm run build && npm run typecheck && npm test` | M1, M2, M4, M5 | `3499fed` merged origin/main into dev, `612487d` moved the notes; PR #7 [green](https://github.com/Hantsch/claude-control/actions/runs/41069375210) → [release](https://github.com/Hantsch/claude-control/actions/runs/41070172479) v1.1.2 — a **patch** for S06's features (M5) |
 | I10 | 11-14 | T-T-Agent-Kingdom, `npm run deploy` on the dev PC (no CI, no PR), head `3afb763` | Deploy step "Tests (npm test)", exit 1: `chat.test.ts:428` `vi.waitFor(() => expect(started).toEqual(["claude", "codex"]))` - "Compared values have no visual difference" (the value arrived after the wait's 1 s default) - plus an unhandled `fetch failed` from the requests left open at teardown. 1 of 3,913 tests, 238 s | S34: `npm test` 7 red → 2 fixed, 2 pre-existing, 3 "flaky under load", "no blocker"; then two fix commits that afternoon, `4b9e8aa` and `3afb763` "Tests green under full load", 8 min before the red deploy | M8, M9, M10, M11; M3 (gate on Node 25, deploy on Node 22) | wait budget and full-run lock in the project (`0cc93eb`), tech-rules `test-gates` / `test-review` / `solution-architect` (unreleased); the deploy itself re-ran on the green note |
 | I11 | 11-19 | wow-market-guide, PRs #1–#4 dev→main, release lane `deploy.yml` › job `package` on `windows-latest` (private repository: the runs cannot be read without a token; taken from the session transcripts and the fix commits) | Four red runs, one cause each: (1) `release-package.mjs --print-version` ran before the job's `npm ci` — its import of `marked` failed; (2) electron-builder, "Implicit publishing triggered by CI detection" — `CI=true` plus the job's `GH_TOKEN`; (3) the packaged-app icon test — `app.getFileIcon` returned the generic icon; (4) `node_modules/electron/dist/electron.exe` missing — Electron downloads its binary on first use. `package` needs `deploy`, so each run redeployed the server first | S32: `/release-check` `UNVERIFIED` (the `deploy.yml` steps: self-hosted runner, repository variables, `gh`; `release-dry-run: none`), then `/release-prep` "GO with warnings", 16 of 16 steps green | M12, M13; M2, M3 | `9f5242ea`, `29e627a6`, `1e627436`, `e3846818`, one per merge; PR #5 green → v0.1.0 |
+| I12 | 11-22 | T-T-Agent-Kingdom, `npm run deploy` on the dev PC (through `deploy-nas.ps1`), twice; release `ce296f4c` (v0.9.0) | Deploy step 16/18 "sudo-Passwort": `kein Passwort eingegeben` - the hidden prompt, asked after the gate and the build, read an empty Enter at once. Run 1 had already made the release commit, so run 2 found the green note one commit behind (`CHANGELOG.md`, `package.json`, `package-lock.json` changed) and ran the whole `npm test` again before stopping at the same prompt | S52: regression gate green on `660b3eed`, note covered HEAD for run 1 | M14 | project fix (§4), uncommitted at the time of writing; run 3 released, on the green note |
 
 All dates 2026. Window: claude-control's whole CI history (7 PRs to main, 3 red); q2-launcher
 only from 2026-10-27 (the API's last 100 runs) plus what its script's header records;
@@ -171,6 +172,16 @@ publish trap — as a condition of `/release-prep`'s own run (tokens removed, `-
 added), which hides it, instead of as a rule for the project's build.
 *Status: closed by C16 and C17 (unreleased); not yet proven on a real release.*
 
+**M14 — The release script asks a person something after minutes of unattended work, and its own
+steps void its proofs.** No test involved (I12). The question came after the gate and the build,
+when the user had long left the keyboard; anything typed during the run waited in the console's
+input buffer and answered it, and an empty answer stopped a finished build. A failed run is then
+retried, but the release commit the script itself made in that run moved HEAD past the green note,
+so the retry repeated the whole suite. Two rules: every question comes before the first long step,
+and a commit the release script makes from its own data (version, changelog) carries the green
+note over.
+*Status: fixed in T-T-Agent-Kingdom (§4); as a rule proposed as C20.*
+
 ## 4. Why the fixes so far did not stick
 
 Each fix closed the mechanism of the latest incident, in the project where it happened.
@@ -189,6 +200,7 @@ Each fix closed the mechanism of the latest incident, in the project where it ha
 | 11-14 | tech-rules (unreleased): `test-gates` "Load" section, the runner's wait defaults in rule 2, the enforcement list; one-time file `vitest-waits.ts`; `test-review` load sweeps, margins and "causes, not casualties"; `solution-architect` gate health → test engineer → commission | M9 (the first enforcement setup offers), M11; M8 and M10 as rules | projects with tech-rules, from their next `/tech-rules:setup` |
 | 11-19 | wow-market-guide `9f5242ea`, `29e627a6`, `1e627436`, `e3846818`: the install moved above the script, `publish: null`, the icon read from the exe's resources, `electron.exe` resolved through `require('electron')`; guard tests for the first two | one instance of M12 each - the difference that run showed | that project; a fifth Electron app would start from zero again |
 | 11-19 | tech-rules (unreleased): skill `electron-release` (reference first, the setup action as a one-time file, one publisher, the trap table from all four apps); `/release-prep`: a never-run release job is `NO-GO`, step order and a missing publish flag are findings. ai-scrum (unreleased): `/refine` writes `Reference:` and the differences for pipeline deliverables, `/build` hands it on and reviews it; `/release-check` F3c | M13; M12 as far as the verdict goes | Electron projects with tech-rules and every ai-scrum project, from their next setup |
+| 11-22 | T-T-Agent-Kingdom `tools/deploy/deploy.mjs`: the sudo password asked right after the NAS version check, before the gate; the hidden prompt ignores an Enter with nothing typed; after its own release commit the deploy moves the green note to it when the tests proved the commit before (`markGreen` in `tools/test-green.mjs`) | M14 | that project |
 
 The pattern (before the last row of 10-30): the answer to M1–M3 exists three times — q2-launcher's script, tech-rules'
 `/release-prep`, ai-scrum's phase-4 hook — none wired to the others, and the one that runs by
@@ -223,6 +235,7 @@ was written without reading one of them.
 | C17 | A pipeline deliverable names its reference: `/refine` writes `Reference: <path>` and every difference for a CI, release, packaging or deployment deliverable (this repository, a named project, the projects next to it, the release rules' skeleton); none found → an open question to the user; `/build` hands it to the implementing agent, and the review reports unexplained differences | M13 | ai-scrum `refine.md`, `build.md` | done (unreleased) |
 | C18 | The verdict says what a local run cannot show, with no extra run: `/release-check` F3c reads from the workflow files a release job that is not on the release branch yet (`NO`, first line - its first run is the release), a step above its job's install (`NO`), a changed release workflow (W6), a token on a building step (W7); `/release-prep` the same as `NO-GO` and findings | M12 - the verdict, and two of I11's four causes (order, token) before the run; not the first run itself | ai-scrum `release-check.md`, `sprint.md`; tech-rules `release-prep` | done (unreleased) |
 | C19 | Run the release job on a runner before the merge: as a job without publishing on every PR into the release branch, or dispatched and read by the agent through `gh` | M12 | - | **rejected by the user, 2026-11-19** (§6) |
+| C20 | `test-gates` "Without CI": a commit the release script makes from its own data (version bump, changelog promotion) carries the green note over; and a rule for release scripts run by a person: every question before the first long step | M14 | tech-rules `test-gates` | proposed - not part of this change |
 
 ## 6. Open
 

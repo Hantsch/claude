@@ -171,6 +171,13 @@ screenshots and brings the rest to the owner as cards.
 4. **`testplan.md`:** replaced by cards, or kept for `testplan: required`.
 5. **Stages:** whether "full test only on demand" also holds in stage `stable` and `live`.
 6. **Names:** the Direct step, card ids.
+7. **Cards of a project that is not open:** the inbox shows the projects Scrum Control shows,
+   those with an open VS Code window or a live session. Whether it should also follow projects
+   that are closed, and which ones.
+8. **The tab the window opens on:** Projects, as before; the Inbox is first in the bar and its
+   counts stand there from every tab. Proposed for later: open on the Inbox while a card waits.
+9. **Left out of the first inbox:** whether a card is committed (the prototype's "uncommitted"
+   mark), a toast for a new card, and the tray, which the owner does not use.
 
 ## 11. Where it stands (2026-12-07)
 
@@ -179,13 +186,13 @@ Branch `feat/ask-cards`, local only: not pushed, not merged into `main`.
 | Slice | State |
 | --- | --- |
 | 1. Cards in ai-scrum | Built (`plugins/ai-scrum`), the format sharpened (below). The validator passes. It is workflow text and has not run in a real sprint yet. |
-| 2. Scrum Control inbox | The prototype (`inbox/scrum-control-prototypes/`, open `index.html`; the owner chose variant 1) and the reading half: `scan.ts` reads the cards. No app code yet. |
+| 2. Scrum Control inbox | Built (`apps/scrum-control`): the Inbox tab as in variant 1, answers written into the card. Checked against sample cards in a browser, not yet against a real project in the installed app. |
 | 3 to 7 | Not started. |
 
-Not checked in the prototype: opening it from disk, the light theme of variant 2, the smallest
-window size. Its sample cards still have the shape from before the sharpening.
+The prototype (`inbox/scrum-control-prototypes/`) stays as the record of the two variants; its
+sample cards still have the shape from before the sharpening.
 
-**Done on the way to the inbox:**
+**What was built:**
 
 1. **The card format is sharpened** in ai-scrum (`templates/asks-readme.md`, the five workflow
    commands, the changelog):
@@ -196,38 +203,39 @@ window size. Its sample cards still have the shape from before the sharpening.
    - Frontmatter key `assumed`: `none`, or the number of the option the work went on with.
      Every command writes `none` today; a number comes with "build first" (open point 1).
    - `Expect:` and `Done` are fixed English words, like the headings.
-2. **`scan.ts` reads the cards** into the state contract (`plugins/scrum-cockpit/types/index.d.ts`):
-   - `Snapshot.cards`: every card outside `done/`, open and answered, with kind, title, story
-     and the story's title (also of a story in `done/`), sprint, `holds`, `assumed`, context,
-     options or steps with `expect`, evidence paths and the parsed answer. Texts keep their
-     inline markdown. `path` is the file from the project root, which is what the app writes
-     an answer to.
-   - `Snapshot.closedCards` counts `done/`; `openCards(snap)` are those still waiting.
-   - A card in the older shape is still read (no bold label, `(recommended)`, a numbered
-     `Expect:` step); an answer on an `open` card is read too, so the app can say that the
-     status line was forgotten.
-   - The mod shows nothing of it (its `REFERENCE.md`, "Known gaps"), so neither the mod nor
-     the app has release notes for it: its commit needs `[skip release]`. The mod's tests
-     (27) and the app's (805) pass.
-
-**Next:**
-
-3. **The app:** rewrite the "Read-only" rule (section 6) in `apps/scrum-control/CLAUDE.md` and
-   its `docs/CONCEPT.md` first, then build the Inbox tab as in variant 1. An answer is written
-   into the card (`## Answer`, `status: answered`); "Later" stays inside the app; "Discuss"
-   focuses the project's window. Found while reading the app:
-   - Its watcher covers the profile's folder and the sprints path only. The cards folder has to
-     join the watch targets, or a new card shows at the next rescan and not before.
-   - `core/scrum/parser.ts` re-exports `Snapshot`, `Sprint` and `Story`; `Card` joins them.
-   - The sentence "a change that must be made there is type-level only" under "One scrum
-     parser" no longer holds as written and belongs to the same rewrite.
-   - Whether a card is committed is not in the snapshot (the scanner has no git): the app
-     reads it from git.
+2. **`scan.ts` knows the cards**, for the mod and the app (`plugins/scrum-cockpit`):
+   - Reading: `Snapshot.cards` (every card outside `done/`, open and answered, with kind,
+     title, story and its title, sprint, `holds`, `assumed`, context, options or steps with
+     `expect`, evidence and the parsed answer), `Snapshot.closedCards`, `openCards(snap)`. A
+     card in the older shape is still read.
+   - Writing: `cardAnswerLines`, `withCardAnswer` and `withoutCardAnswer` turn a reply into
+     the new text of the card, every other byte kept. They are pure; the app does the write.
+   - The mod shows nothing of it (its `REFERENCE.md`, "Known gaps"), so its commits carry
+     `[skip release]`.
+3. **The app** (`apps/scrum-control`, its `docs/CONCEPT.md` §11):
+   - The rules first: "Read-only" is now "One write" in its `CLAUDE.md`, the concept says what
+     is written and what never is, and `test/unit/boundaries.test.ts` pins it - only
+     `src/main/cards.ts` writes into a project, one card file, after reading it again.
+   - The Inbox tab: Open (what holds work first), Later, Answered; filters by project, kind and
+     "holds work"; the card with context, options or steps, evidence and answer; the open count
+     and the cards that hold work in the tab bar, from every tab.
+   - An answer is written into the card (`status: answered`, `## Answer`); Undo takes it back.
+     "Later" stays in the app until the next day. "Discuss" brings the project's window forward
+     and leaves a line naming the card in the clipboard, because the app cannot type into a
+     session.
+   - The cards folder is watched, so a new card shows without waiting for the poll.
 
 **Waiting on the owner:**
 
 - Try slice 1 in a small project: point the marketplace at this working tree, run
   `/ai-scrum:setup`, send a story with an open question through `/refine`, and expect a file
   `docs/asks/A001-….md` whose options are `1. **Label**: explanation`.
-- Then merge `feat/ask-cards` into `main` and push; that releases ai-scrum 4.15.0, and nothing
-  else as long as the `scan.ts` commit carries `[skip release]`.
+- Try slice 2 on that project: in `apps/scrum-control` run `npm run dev` with the environment
+  variable `CC_SHOW_WINDOW=inbox` set (or build the installer with `npm run package`), open the
+  project in VS Code, answer the card in the Inbox, and expect `status: answered` and the choice under `## Answer` in its file. Then
+  `/refine` the story again: it should record the decision and move the card to `done/`.
+- Then merge `feat/ask-cards` into `main` and push; that releases ai-scrum 4.15.0 and a new
+  Scrum Control (a minor release, with the Inbox).
+
+**Next:** slice 3, Direct and Full test as steps of their own (section 4). Open point 1 ("ask
+first" or "build first") is decided there, and with it who writes `assumed`.
