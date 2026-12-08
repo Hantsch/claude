@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.3.0 — 2026-12-08
+
 - **Inbox: answer what a project asks of you.** A new first tab in the main window lists the
   cards ai-scrum (4.15 and later) writes for everything that waits on you - a decision, a manual
   check, a merge - across all open projects, the ones that hold work first. The selected card
