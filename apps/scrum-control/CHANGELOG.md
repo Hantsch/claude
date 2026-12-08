@@ -9,6 +9,10 @@ section on release.
 
 ## Unreleased
 
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
+## 0.4.0 — 2026-12-08
+
 - **Scrum Control is now a window in the taskbar instead of a tray icon.** A frameless window with
   its own title bar, a new look and a navigation rail on the left. Closing the window quits the
   app. The count of what needs you - open cards that hold work and projects that need attention -
