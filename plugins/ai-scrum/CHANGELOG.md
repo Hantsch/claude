@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 4.16.0 — 2026-12-09
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - **Design prototypes belong to their story.** New profile key `prototypes-path` (default
   `docs/prototypes`; `/ai-scrum:setup` adds it without a question) and a `prototypes:` line in
   the story template. A prototype is a folder of static pages, optionally with a `README.md`
