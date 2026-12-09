@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 4.17.0 — 2026-12-09
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - **A sprint no longer ends with every flow.** `/sprint` phase 2b runs `build`, the full `test`
   and the new `e2e-core` — the flows of the core journeys — once, as one background run. The
   full `e2e` and `e2e-all` are left to the release prep (`/release-prep`, tech-rules), before a
