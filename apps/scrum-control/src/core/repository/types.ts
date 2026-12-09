@@ -23,8 +23,171 @@ export interface RepoProject {
   hasScrum: boolean;
   /** The project's ai-scrum state; null without ai-scrum or when it could not be read. */
   scrum: ProjectScrumSummary | null;
+  /** What its ai-scrum files weigh; null without ai-scrum or before they were measured. */
+  storage: StorageSummary | null;
   /** Set when reading the project failed. */
   error: string | null;
+}
+
+// --- Storage and cleanup (CONCEPT §14) ---
+
+/** ai-scrum's folders in a project: the requirements, the sprints, the cards, the prototypes. */
+export type StorageKind = 'stories' | 'sprints' | 'cards' | 'prototypes';
+
+export interface StoragePerKind {
+  kind: StorageKind;
+  files: number;
+  bytes: number;
+  /** The part that is history: what a cleanup may remove. */
+  historyFiles: number;
+  historyBytes: number;
+}
+
+/** What a project's ai-scrum files weigh. */
+export interface StorageSummary {
+  files: number;
+  bytes: number;
+  historyFiles: number;
+  historyBytes: number;
+  groups: StoragePerKind[];
+  /** When the folders were measured (ms). */
+  measuredAt: number;
+}
+
+/** One thing a cleanup removes as a whole: a finished story's file, a finished sprint's attachments, a closed card, a prototype. */
+export interface CleanupItem {
+  kind: StorageKind;
+  /** `042`, `S12`, `A007`, `settings`. */
+  id: string;
+  title: string;
+  files: number;
+  bytes: number;
+  /** When its newest file was last written (ms). */
+  at: number;
+}
+
+export interface CleanupPlan {
+  items: CleanupItem[];
+  /** Why nothing may be removed right now; null when a cleanup may run. */
+  blocked: string | null;
+  /** Where removed files go on this machine: `Recycle Bin`, `Trash`. */
+  bin: string;
+}
+
+/** What the owner chose to remove: the kinds, and only items untouched for this many days (0 = any age). */
+export interface CleanupRequest {
+  kinds: StorageKind[];
+  olderThanDays: number;
+}
+
+export interface CleanupResult {
+  ok: boolean;
+  /** Human-readable outcome, shown verbatim. */
+  message: string;
+  /** Items moved to the bin, and their size. */
+  removed: number;
+  bytes: number;
+}
+
+// --- A story in full (CONCEPT §6) ---
+
+/** The parser's `StoryBlock`, repeated because this file is compiled for the renderer; `story.ts` assigns one to the other. */
+export interface StoryBlockView {
+  kind: 'text' | 'item' | 'code' | 'heading';
+  /** Inline markdown kept: code spans, bold, links. */
+  text: string;
+  depth: number;
+  isChecked: boolean | null;
+  /** `AC1`, `D2`: what a criterion or a deliverable starts with. */
+  label: string | null;
+  isOrdered: boolean;
+}
+
+export type StorySectionKind =
+  | 'requirement'
+  | 'criteria'
+  | 'questions'
+  | 'decisions'
+  | 'plan'
+  | 'deliverables'
+  | 'hints'
+  | 'tests'
+  | 'done'
+  | 'other';
+
+export interface StorySectionView {
+  key: StorySectionKind;
+  title: string;
+  blocks: StoryBlockView[];
+}
+
+export interface PrototypePageView {
+  /** The page's `<title>`, else its file name. */
+  title: string;
+  /** The file, from the project root. */
+  path: string;
+  /** Where the window loads it from: `scrum-proto://<token>/<page>`, served by main, read-only. */
+  url: string;
+}
+
+/** A link out of a prototype that was not followed (CONCEPT §13). */
+export interface PrototypeRefusal {
+  /** Where the link pointed: its host, or its scheme when it has none. Only shown as text. */
+  link: string;
+  /** The page the frame was created on: the address the window gave it, which names the frame. */
+  entry: string;
+  /** The prototype page the frame showed when the link was used. */
+  back: string;
+}
+
+/** A design prototype linked to a story. */
+export interface PrototypeView {
+  id: string;
+  title: string;
+  /** The record's status, as written; null without one. */
+  status: string | null;
+  /** The folder or file, from the project root. */
+  path: string;
+  /** Its pages, the entry first; empty for a prototype that is only described. */
+  pages: PrototypePageView[];
+  /** The record's file from the project root, and its text as sections; null without a record. */
+  doc: { path: string; sections: StorySectionView[] } | null;
+  /** The stories its record names. */
+  stories: string[];
+}
+
+/** One story, read fresh for its page. */
+export interface StoryPageView {
+  id: string;
+  title: string;
+  status: string;
+  kind: string;
+  created: string | null;
+  /** The file from the project root; null when it was cleaned up and only the index knows the story. */
+  path: string | null;
+  /** The file is in `done/`. */
+  isFiled: boolean;
+  /** From its line in `done/INDEX.md`. */
+  sprint: string | null;
+  result: string | null;
+  criteriaDone: number;
+  criteriaTotal: number;
+  deliverablesDone: number;
+  deliverablesTotal: number;
+  changeType: string | null;
+  commit: string | null;
+  sections: StorySectionView[];
+  prototypes: PrototypeView[];
+}
+
+/** A finished story, from `done/INDEX.md`. */
+export interface DoneStoryView {
+  id: string;
+  title: string;
+  sprint: string | null;
+  result: string;
+  /** Its full text is still on disk. */
+  hasFile: boolean;
 }
 
 /** A folder worth adding as a repository root, offered while none is configured. */

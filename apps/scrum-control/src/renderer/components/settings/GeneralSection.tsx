@@ -1,10 +1,11 @@
-/** General: start with Windows and the global shortcut with its recorder. */
+/** General: start at sign-in and the global shortcut with its recorder. */
 
 import { useState } from 'react';
 import type { ShortcutStatus } from '../../../shared/ipc.ts';
 import { acceleratorFromChord, formatAccelerator } from '../../../shared/accelerator.ts';
 import { Switch } from '../ui/Switch.tsx';
 import { Row, Section, type SectionProps } from './shared.tsx';
+import { isMac } from '../../lib/platform.ts';
 
 const DEFAULT_SHORTCUT = 'Ctrl+Alt+S';
 
@@ -19,9 +20,16 @@ export function GeneralSection({
 
   return (
     <Section id="general" title="General" lead="How Scrum Control starts and how you bring it forward.">
-      <Row label="Start with Windows" hint="Starts minimized in the taskbar when you sign in.">
+      <Row
+        label={isMac ? 'Start at login' : 'Start with Windows'}
+        hint={
+          isMac
+            ? 'Starts Scrum Control when you sign in. macOS may ask you to allow it under System Settings > General > Login Items.'
+            : 'Starts minimized in the taskbar when you sign in.'
+        }
+      >
         <Switch
-          label="Start with Windows"
+          label={isMac ? 'Start at login' : 'Start with Windows'}
           checked={settings.ui.autostart}
           onChange={(checked) => void apply({ ...settings, ui: { ...settings.ui, autostart: checked } })}
         />

@@ -8,6 +8,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { hasAppModifier, isMacAgent } from '../../src/renderer/lib/platform.ts';
 
 const SRC = new URL('../../src', import.meta.url).pathname.replace(/^\/([a-zA-Z]:)/, '$1');
 
@@ -47,8 +48,28 @@ describe('main window shell wiring', () => {
     expect(app).toContain("'1': 'inbox'");
     expect(app).toContain("'4': 'stats'");
     expect(app).toContain("'5': 'settings'");
-    expect(app).toContain('event.ctrlKey');
+    // Ctrl on Windows, the command key on macOS: one helper decides, for every shortcut.
+    expect(app).toContain('if (!hasAppModifier(event) || event.altKey || event.shiftKey) return;');
+    expect(app).not.toMatch(/event\.(ctrlKey|metaKey)/);
+    expect(source('renderer/components/repo/ProjectsHub.tsx')).toContain("const find = hasAppModifier(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';");
     expect(source('renderer/data.tsx')).toContain("'scrum-control.view'");
+  });
+
+  it('the shortcut modifier is Ctrl on Windows and the command key on macOS, never both', () => {
+    const windows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) scrum-control/0.3.0 Chrome/140.0.0.0 Electron/41.0.0 Safari/537.36';
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) scrum-control/0.3.0 Chrome/140.0.0.0 Electron/41.0.0 Safari/537.36';
+    expect(isMacAgent(windows)).toBe(false);
+    expect(isMacAgent(mac)).toBe(true);
+
+    const ctrl = { ctrlKey: true, metaKey: false };
+    const cmd = { ctrlKey: false, metaKey: true };
+    const both = { ctrlKey: true, metaKey: true };
+    const none = { ctrlKey: false, metaKey: false };
+    expect([ctrl, cmd, both, none].map((event) => hasAppModifier(event, false))).toEqual([true, false, false, false]);
+    expect([ctrl, cmd, both, none].map((event) => hasAppModifier(event, true))).toEqual([false, true, false, false]);
+
+    // The window buttons are the system's on macOS: the app draws its own only elsewhere.
+    expect(source('renderer/components/shell/TitleBar.tsx')).toMatch(/\{!isMac && \(/);
   });
 
   it('the data provider is the one place that subscribes to main', () => {

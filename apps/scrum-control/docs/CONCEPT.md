@@ -1,9 +1,13 @@
 # Scrum Control — concept
 
-A Windows desktop app - a window in the taskbar - that is the control for your projects: **what
-runs right now, what needs me, and where does every project of my development folders stand** -
-its roadmap, its stories and the sprint each one is in. And it is where you answer what a project
-asks of you: the inbox for ai-scrum's cards (§11).
+A desktop app for Windows and macOS - a window in the taskbar, or in the Dock - that is the
+control for your projects: **what runs right now, what needs me, and where does every project of
+my development folders stand** - its roadmap, its stories and the sprint each one is in. And it
+is where you answer what a project asks of you: the inbox for ai-scrum's cards (§11).
+
+Windows is where the app is developed and tried. macOS is supported from the same code; what
+differs there is named where it differs (§1, §2, §5, §9), and what has not been tried on a Mac
+is listed in the README's known limits.
 
 It is a fork of [claude-control](https://github.com/Hantsch/claude-control) 1.1.1 (copied
 2026-11-17). claude-control stays a standalone, generic session monitor; Scrum Control is the
@@ -31,6 +35,12 @@ otherwise.
 
 Nothing either app writes (settings, caches, protocol registration, autostart entry, update
 stage) may collide with the other's.
+
+**On macOS** the identity is the same in the system's own places: the bundle identifier is the
+appId, the data dir `~/Library/Application Support/scrum-control`, the update cache
+`~/Library/Caches/scrum-control-updater`, the download a disk image
+`ScrumControl-<v>-<arch>-mac.dmg` (`arm64` for Apple silicon, `x64` for Intel). The toast URI
+scheme is Windows only (§8).
 
 For checks, `SCRUM_CONTROL_DATA_DIR=<dir>` runs an isolated profile: `<dir>` is the data dir (own
 settings), the `scrum-control://` protocol is not registered and the login item is not touched.
@@ -62,6 +72,23 @@ inside a WSL terminal of a Windows VS Code window. Both must be seen.
   on the existing tick (5 s), Windows roots keep chokidar.
 - **Jump to session.** A WSL session has no Windows process chain; jumping focuses the VS Code
   window of its project (§3).
+
+**macOS** has one root, `~/.claude` (or `CLAUDE_CONFIG_DIR`, or the setting), read and watched
+like the Windows root; there is no WSL. What differs is the jump (`main/focus/mac.ts`):
+
+- macOS lets an app list or raise another app's windows only with the Accessibility or the
+  Screen Recording permission. The app asks for neither, so no window is enumerated.
+- **The app that hosts a session** is found in the process table (`/bin/ps`, one call): the
+  session's parent chain is walked to the first process whose executable lies inside an
+  application bundle - VS Code, a terminal, or the Claude desktop app.
+- **That app is brought forward** with `/usr/bin/open -a <bundle>`, which needs no permission.
+  VS Code and the editors built on it also get the folder, which makes them raise the window
+  that has it open - but only a folder the editor is known to have open (the session's IDE
+  lock, else its own window list): any other folder would start a new window.
+- **What it cannot do, and says so:** pick one tab of a terminal, or one session inside the
+  **Claude desktop app**. The app comes forward; the session is chosen there.
+- A session of the Claude desktop app is seen like any other: through Claude Code's registry and
+  transcripts under the root. The app reads nothing of the Claude app's own state.
 
 ## 3. Projects
 
@@ -169,6 +196,11 @@ The app is one window in the taskbar. There is no tray icon.
 - **Global shortcut** (default `Ctrl+Alt+S`, changeable in Settings): brings the window forward
   from anywhere; pressed while the window is focused, it minimizes it.
 - **Autostart** (Settings -> General): starts with Windows, minimized.
+- **macOS.** The window sits in the Dock. The count is the Dock icon's badge, and a rise while
+  the window is in the background makes the icon bounce once. The window buttons are the
+  system's (top left, above the rail); the app draws none of its own there. The window's own
+  shortcuts take the command key instead of Ctrl (`Cmd+1` to `Cmd+5`, `Cmd+F`). Autostart is a
+  login item ("Start at login").
 
 ## 6. Projects view and project page
 
@@ -239,7 +271,8 @@ Where the sections stand follows the window's width:
 - **Roadmap:** the phase, the milestones as a vertical timeline (done, current, planned), open
   topics under it.
 - **Stories:** the open stories with status, kind, deliverables done/total and **the sprint each
-  one is in** - or "unassigned", in amber. Filter: All, Unassigned, In a sprint.
+  one is in** - or "unassigned", in amber. Filter: All, Unassigned, In a sprint. "+ N done"
+  unfolds the finished ones, with a search. A click on any story opens its page (below).
 - **Next sprints:** the planned sprints in their order, the first marked "next", each with its
   milestone, its story count and its stories as chips; four at first, "Show all" for the rest. The
   running sprint is not repeated here ("Now" shows it). A sprint that is done but not yet filed
@@ -247,13 +280,35 @@ Where the sections stand follows the window's width:
   stories that are in no sprint.
 - **Sessions:** an active project's live sessions, each with **Jump**.
 - Without ai-scrum: the header, the sessions, and a note that ai-scrum is not set up here.
+- **Storage:** what the project's ai-scrum files weigh, and the cleanup (§14).
 - No button runs a command: the app cannot type into a session. **Open in VS Code** brings the
   project's window forward or starts VS Code on the folder (§10).
+
+**Story page.** A click on a story - in the stories table, on a chip of a sprint, or among the
+finished ones - opens the story inside the window, **under the project's head**: back button,
+name, path, branch and the actions stay where they are on the project page. `Esc` (or the back
+button) returns to the project page at the place it was scrolled to.
+
+The story is not shown as its text. The parser (`parseStoryDetail` in scan.ts) reads the file
+into its parts and the page lays them out:
+
+- **Head:** id, title, and chips for status, kind, the sprint it is in (or "unassigned"), the
+  change type and the number of linked prototypes; the result line of a finished story; meters
+  for acceptance criteria and deliverables done of total; the commit, to copy.
+- **Waiting on you:** the open cards that name this story; a click goes to the Inbox.
+- **Sections:** the acceptance criteria as a checklist, each with the tests that prove it; the
+  deliverables as a checklist; the plan, open questions and decisions as their own blocks; every
+  other section of the file in its order. Lists, checkboxes, code and struck-through text keep
+  their shape.
+- **Design prototypes** of the story, to click through (§13).
+- A finished story whose file was cleaned up (§14) still has a page: what its line in
+  `done/INDEX.md` keeps, and a note that the full text is in the project's git history.
 
 ## 7. Main window
 
 A frameless window with its own title bar (drag region, refresh, minimize, maximize, close),
-default 1280 x 800, at least 980 x 620; its bounds and maximized state are remembered.
+default 1280 x 800, at least 980 x 620; its bounds and maximized state are remembered. On macOS
+the title bar is the app's too, but the three window buttons are the system's (§5).
 
 ```
 +----------------+------------------------------------------------------+
@@ -315,6 +370,10 @@ The first scan after app start establishes the baseline and announces nothing. T
 (Settings -> Notifications) turns every toast off, the session toasts and these alike; the
 toggles above only matter while it is on.
 
+On macOS these are the system's plain notifications: title, text, and a click that brings the
+project's window forward. The buttons inside a toast are a Windows feature (toast XML and the
+`scrum-control://` scheme) and do not exist there.
+
 ## 9. Updates and releases
 
 - **Distribution:** an assisted NSIS installer (`ScrumControl-Setup-<v>.exe`), per user, no admin
@@ -332,25 +391,71 @@ toggles above only matter while it is on.
   changed from off to on with settings schema version 3; a settings file older than that with the
   switch off is switched on once, because that value was the old default and cannot be told apart
   from a choice.
+- **macOS distribution:** a disk image per processor (`ScrumControl-<v>-arm64-mac.dmg` for Apple
+  silicon, `ScrumControl-<v>-x64-mac.dmg` for Intel), to drag into Applications. There is no
+  Apple developer account behind the app: it is signed ad hoc and not notarized. So macOS asks
+  before the first start (System Settings -> Privacy & Security -> **Open Anyway**), and the
+  system's own updater cannot be used.
+- **Self-update on macOS** follows the same policy and the same settings, with an install of its
+  own (`main/updater.ts`, `main/macInstall.ts`, `core/updates/macInstall.ts`):
+  - *Find and download* is `electron-updater`'s `MacUpdater`: it reads `latest-mac.yml` from the
+    latest release, takes the zip for this processor (`...-arm64-mac.zip` / `...-x64-mac.zip`),
+    downloads it into the update cache and verifies its SHA-512.
+  - *Its install is not used.* The library hands a download to Squirrel.Mac through a loopback
+    server it starts for that. Squirrel only accepts an update signed with the same Developer ID
+    as the running app, which an ad-hoc signature can never satisfy, and the app opens no
+    listening socket. That one step is replaced by its announcement of the file
+    (`replaceSquirrelStep`); a test reads the installed library and fails when the step moves.
+  - *The app's own look at the file:* the zip's SHA-512 has to be one the release lists, before
+    it is unpacked. `/usr/bin/ditto` unpacks it into a folder of its own in the cache
+    (`staged-<v>`), and what came out has to be this app (the bundle identifier) in the version
+    the release named. Nothing is replaced until then.
+  - *The swap* happens after the app has quit, because an app cannot replace its own bundle
+    while it runs: one fixed `/bin/sh` script, started detached, waits for the app's process to
+    end, moves the old bundle aside, moves the new one in, and puts the old one back when that
+    fails. Every path is an argument of the script, checked before, never part of its text.
+    "Install and restart" starts the new version afterwards; an ordinary quit installs and
+    leaves the app closed.
+  - *Where it does not try:* an app started from the disk image or from the Downloads folder
+    (macOS then runs a read-only copy), or in a folder the user cannot change. Settings says to
+    move the app to Applications; nothing is downloaded before that.
+  - *When the swap fails* (macOS may refuse it: System Settings -> Privacy & Security -> App
+    Management), the version that was there stays, and the next start says so once and offers
+    the download page. The app never asks for more rights and removes no quarantine flag.
+  - Because each build carries its own ad-hoc signature, macOS may ask again after an update for
+    what it had allowed before (a folder under Documents or Desktop, notifications).
 - **Release lane** (in this repository's `.github/workflows/`): on push to `main` touching
   `apps/scrum-control/**`, `plugins/scrum-cockpit/hooks/scan.ts` or
   `plugins/scrum-cockpit/types/index.d.ts`; Windows runner; bump from the Conventional-Commit
   subjects of commits touching those paths since the last `scrum-control-v*` tag; notes from
   `apps/scrum-control/CHANGELOG.md` `## Unreleased`; commits `chore(release): scrum-control
   <v> [skip ci]`, tags `scrum-control-v<v>`, checks `latest.yml` against the installer it built,
-  and creates the GitHub release, marked latest, with the installer, its `.blockmap`, `latest.yml`
-  and `SHA256SUMS.txt`. Shares the concurrency group of the plugin release so the two never push at
-  once. With no tag yet, the first releasable push ships `package.json`'s version (`0.1.0`); a
-  `workflow_dispatch` input `version` does the same by hand.
-- **PR lane:** on PRs and pushes touching the same paths: `npm ci`, typecheck, `npm test`.
+  and creates the GitHub release **as a draft** with the installer, its `.blockmap`, `latest.yml`
+  and `SHA256SUMS.txt`. A second job on a macOS runner checks out the tag, builds both disk
+  images and both zips in one run, checks `latest-mac.yml` and the signatures, adds them (with the
+  zips' `.blockmap` files and their lines in `SHA256SUMS.txt`) and only then publishes the release
+  and marks it latest. So the latest release always has `latest.yml` and `latest-mac.yml`, and no
+  installed app is offered a version before its files are there; if the macOS job fails, the
+  release stays a draft and re-running that job finishes it. Shares the concurrency group of the
+  plugin release so the two never push at once. With no tag yet, the first releasable push ships
+  `package.json`'s version (`0.1.0`); a `workflow_dispatch` input `version` does the same by hand.
+- **PR lane:** on PRs and pushes touching the same paths: `npm ci`, typecheck, `npm test`, the
+  Windows package; and on a macOS runner the Mac-specific tests, the build, and an unpacked
+  package for both processors whose ad-hoc signatures are verified.
 
 ## 10. Not in scope
 
 - Typing into a session, running a workflow step or a git command, approving permissions,
   starting or stopping sessions or sprints.
-- Writing into a project beyond a card's answer (§11), or into Claude Code's state.
+- Changing a project beyond a card's answer (§11) and the cleanup the owner asks for, which moves
+  history to the bin (§14); writing into Claude Code's state.
 - Starting a program other than VS Code: **Open in VS Code** starts VS Code on a project folder
-  (`Code.exe`, else Insiders, else the `vscode://` link) and nothing else; it is in scope.
+  (`Code.exe`, else Insiders, else the `vscode://` link; on macOS `/usr/bin/open -b` with VS
+  Code's bundle id, else Insiders, else VSCodium, else the link) and nothing else; it is in
+  scope. Apart from that the app runs only what it needs to see and to be seen - the process
+  table and `open` for a jump (§2), the WSL probes - and, on macOS, `ditto` and the swap script
+  of its own update (§9).
+- Showing a prototype with the network: a prototype's page is shown offline (§13).
 - Network beyond the update check (on by default, can be turned off) and the opt-in exact-context-window lookup.
 - Statistics beyond the owner's own machine and own logs: no cost in USD, no comparison with
   anyone, no export.
@@ -511,3 +616,91 @@ reach back about a month. What a log was reduced to is kept after the log is gon
 the history grows with every week the app is in use, and the ranges *90 days* and *All time* show
 more than the logs still hold. A log that cannot be read right now leaves its session as it was.
 Deleting `activity.json` costs one full read and everything older than the logs that are left.
+
+## 13. Design prototypes at the story
+
+A design prototype is a folder of static pages in the project's prototypes folder (the profile's
+`prototypes-path`, `docs/prototypes` without the key; the format is ai-scrum's and is described
+in the project's `requirements/README.md`). scan.ts knows the format (`scanPrototypes`,
+`storyPrototypeRefs`); a prototype belongs to a story when one of these names the other:
+
+| Where | What |
+| --- | --- |
+| the story's frontmatter | `prototypes: settings, checkout-flow` |
+| the story's text | a path into the prototypes folder |
+| the prototype's record (`README.md` in its folder) | `stories: 042, 051` |
+
+On the story page (§6) each linked prototype is a card with its title and status, its pages as
+tabs, the page itself in a frame to click through, a larger view, and **Open outside**, which
+opens the page's file with the system's default app for it - the browser.
+
+```
++ Design prototypes ----------------------------------------------------------+
+| Settings rebuild  [draft]              [index] [dialog] [empty]   [ ] [->]  |
+| +-------------------------------------------------------------------------+ |
+| |                     (the prototype's page, live)                        | |
+| +-------------------------------------------------------------------------+ |
++-----------------------------------------------------------------------------+
+```
+
+**The frame is a stranger in the window.** A prototype is code from a project, so it gets nothing
+of the app:
+
+- The page is served under a scheme of its own, `scrum-proto://<token>/<prototype>/<page>`
+  (`core/prototypes/server.ts`, `main/prototypes.ts`). The token stands for one prototypes
+  folder and is handed out by main; the renderer never names a path, and a page cannot name
+  another project's folder. Only files inside that folder are read, only static types (pages,
+  styles, scripts, images, fonts), nothing larger than 32 MB.
+- It runs in a sandboxed `<iframe>` - the only one in the renderer - without the app's API, and
+  on another origin than the window, so it cannot read the app.
+- **Offline.** Every answer carries a content policy that keeps the page to its own scheme:
+  what it would load from the network is refused, and a link out of the prototype is not
+  followed. The frame then returns to the page it was on, with a note that names where the link
+  went; "Open outside" shows the page in the browser, where its links work.
+- The app writes nothing into a prototype and starts nothing for it. A prototype that needs a
+  build step or a server shows what its files are without it.
+
+## 14. Storage and cleanup
+
+ai-scrum keeps every finished story, what every finished sprint left behind, every closed card
+and every prototype. The project page (§6) has a **Storage** section that says what that
+weighs, and the tiles of the Projects view carry the total.
+
+**What is measured** (`scanFootprint` in scan.ts, from a tree read of the four folders): stories,
+sprints, cards and prototypes, each with its size, its number of files, and the part of it that
+is **history** - what a cleanup may take:
+
+| Kind | History | What stays |
+| --- | --- | --- |
+| Stories | the files of finished stories under `done/` | `done/INDEX.md`: ids, titles and results; open stories |
+| Sprints | what a finished sprint left beside its `sprint.md` | every `sprint.md`; the newest finished sprint, whole |
+| Cards | closed cards | open cards; the closed card with the highest id |
+| Prototypes | a prototype whose record says `stopped`, or whose stories are all finished | every other prototype |
+
+The newest finished sprint stays whole because `/roadmap check` reads its review, and the
+highest card because the next card is numbered above it. Counts and numbering do not change:
+story ids come from the index and the open stories.
+
+**Cleaning up is the owner's act.** Nothing is ever removed by itself, on a schedule or at a
+size. "Clean up..." opens a dialog: tick the kinds, choose an age (any, 30, 90, 180 days, a
+year - measured from when an item was last written), and the dialog lists what would go and how
+much that frees. Only then does a button remove it.
+
+- **Into the bin.** Items are moved to the Recycle Bin (the Trash on macOS), never unlinked. A
+  project on a network or WSL path has no bin; there the cleanup is refused rather than made
+  final.
+- **Not while work runs.** While a sprint or a release check runs in the project, or a session
+  is working in it, the cleanup is refused: their steps read these files.
+- **Main decides what goes** (`main/cleanup.ts`, `core/repository/cleanupSelect.ts`). The
+  renderer names kinds and an age, never a path. Main reads the project again for the call,
+  selects from that read, resolves every path inside the project root and refuses one that
+  would leave it.
+- **Git keeps the text.** The app commits nothing and runs no git command. The removal shows up
+  as deleted files in the project's git state; once the owner commits it, the full text is in
+  the history (`git log --diff-filter=D -- <path>`). A cleaned-up story keeps its page (§6).
+- **One thing to keep:** the stories of a release that is not out yet. `/release-check` reads
+  the change type of each story finished since the last release tag; the dialog says so, and
+  the release check names stories it could not read.
+
+This is the second and last thing the app changes in a project, after a card's answer (§11).
+`test/unit/boundaries.test.ts` pins both, each to its one file.

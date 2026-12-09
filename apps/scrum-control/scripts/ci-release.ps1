@@ -1,7 +1,8 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Releases Scrum Control when there are releasable commits since its last tag. Run by CI on main.
+    Releases Scrum Control when there are releasable commits since its last tag. Run by CI on main,
+    on Windows. It ends with a DRAFT release; ci-release-mac.ps1 adds the macOS files and publishes it.
 .DESCRIPTION
     Works on apps/scrum-control/ inside the plugin marketplace repository: the version lives in
     apps/scrum-control/package.json, the notes in apps/scrum-control/CHANGELOG.md, the tags are
@@ -20,16 +21,22 @@
     5. `npm run package` builds the NSIS installer ScrumControl-Setup-<version>.exe together with
        its .blockmap and latest.yml, latest.yml is checked against the installer, and a
        SHA256SUMS file is written next to them.
-    6. Everything is pushed and a GitHub release is created from the tag and marked as the
-       repository's latest, with the notes from the changelog plus the download hint, and the
-       installer, its .blockmap, latest.yml and SHA256SUMS.txt attached. The first three are what
-       the app's self-update (electron-updater) reads from the latest release; the sums are for
-       people verifying a download by hand.
+    6. Everything is pushed and a GitHub release is created from the tag AS A DRAFT, with the
+       notes from the changelog plus the download hint, and the installer, its .blockmap,
+       latest.yml and SHA256SUMS.txt attached. The first three are what the app's self-update
+       (electron-updater) reads on Windows; the sums are for people verifying a download by hand.
+       The tag is written to release/draft-tag.txt, which the workflow hands to the macOS job.
+    7. Not here: ci-release-mac.ps1, on a Mac, builds the dmg and zip files, adds them and
+       latest-mac.yml to the draft, completes SHA256SUMS.txt, and only then publishes the release
+       and marks it as the repository's latest. electron-updater reads the latest release, so
+       nobody is offered a version before both platforms' files are there; if the macOS job
+       fails, the draft stays a draft and re-running that job finishes it.
 
     A scrum-control-v* tag on HEAD itself means an earlier run got as far as the tag. If GitHub
-    already has its release, nothing happens. If not, the run recovers it: no plan, tests, bump
-    or git writes - only build, checksum and the GitHub release, with the notes from that
-    version's CHANGELOG section.
+    already has its published release, nothing happens. If it has none, or only a draft that
+    never got published, the run recovers it: no plan, tests, bump or git writes - only build,
+    checksum and the draft release (a leftover draft is deleted first and made again), with the
+    notes from that version's CHANGELOG section.
 
     The first release has no tag to measure against, so no bump is derived: when plan-release.ps1
     finds a releasable commit anywhere in the app's history it answers "initial", and the run
@@ -43,7 +50,7 @@
     Release exactly this version instead of bumping. When it equals the version package.json
     already carries (the first release), package.json is left as it is.
 .PARAMETER DryRun
-    Do everything except commit, tag, push and create the release. The tests still run, files
+    Do everything except commit, tag, push, and create or delete a release. The tests still run, files
     are still modified and the installer is still built, so you can inspect both - revert with `git checkout -- .`.
 .EXAMPLE
     pwsh -File apps/scrum-control/scripts/ci-release.ps1 -DryRun
@@ -95,6 +102,15 @@ function Test-GitHubRelease {
     $ErrorActionPreference = 'Continue'
     & gh release view $Tag *> $null
     return ($LASTEXITCODE -eq 0)
+}
+
+function Test-GitHubReleaseDraft {
+    # Only for a release Test-GitHubRelease found. gh finds a draft by its tag like a published
+    # release, so "there is a release" does not say that anybody can see it.
+    param([Parameter(Mandatory = $true)][string]$Tag)
+    $ErrorActionPreference = 'Continue'
+    $answer = & gh release view $Tag --json isDraft --jq '.isDraft' 2>$null
+    return (($LASTEXITCODE -eq 0) -and ("$answer".Trim() -eq 'true'))
 }
 
 function Get-Artifact {
@@ -174,6 +190,11 @@ function Add-DownloadHint {
     $exeName = $Artifact.ExeName
     $tag = $Artifact.Tag
     $hash = $Artifact.Hash
+    # The macOS files are built after this text is written, by ci-release-mac.ps1; their names
+    # follow from the version (electron-builder.yml, mac.artifactName).
+    $armDmg = "ScrumControl-$($Artifact.Version)-arm64-mac.dmg"
+    $x64Dmg = "ScrumControl-$($Artifact.Version)-x64-mac.dmg"
+    $base = "https://github.com/$repoSlug/releases/download/$tag"
     # Two leading blank lines: without one before "---", Markdown reads it as a heading
     # underline for the last note instead of a horizontal rule.
     $hint = @"
@@ -183,12 +204,14 @@ function Add-DownloadHint {
 
 ### Download
 
-**[$exeName](https://github.com/$repoSlug/releases/download/$tag/$exeName)** $([char]0x2014) the installer. Installs for your user only (no admin rights), adds Start menu and desktop shortcuts, and starts Scrum Control in the tray. Already installed? Turn on *Check for updates* in Settings and it updates itself.
+**[$exeName](https://github.com/$repoSlug/releases/download/$tag/$exeName)** $([char]0x2014) the installer. Installs for your user only (no admin rights), adds Start menu and desktop shortcuts, and starts Scrum Control. Already installed? It updates itself, on Windows and on a Mac, unless you turned that off under Settings, Updates.
 
 The installer is not code-signed, so Windows SmartScreen shows *"Windows protected your PC"*
 $([char]0x2014) choose **More info** then **Run anyway**.
 
-Verify the download against ``SHA256SUMS.txt``:
+**macOS:** **[$armDmg]($base/$armDmg)** for a Mac with Apple silicon, **[$x64Dmg]($base/$x64Dmg)** for an Intel Mac. Open the image and drag Scrum Control into Applications. The app is not notarized, so macOS asks before the first start: allow it under System Settings, Privacy & Security, **Open Anyway**. The ``.zip`` files and ``latest-mac.yml`` are what the self-update reads.
+
+Verify a download against ``SHA256SUMS.txt``, which lists the installer and the macOS files:
 
 ``````powershell
 (Get-FileHash .\$exeName -Algorithm SHA256).Hash
@@ -201,7 +224,7 @@ Verify the download against ``SHA256SUMS.txt``:
 
 function Publish-Release {
     # Ends the run: in a dry run after printing what would be created, otherwise after the
-    # GitHub release exists.
+    # GitHub release exists - as a draft, which ci-release-mac.ps1 completes and publishes.
     param([Parameter(Mandatory = $true)]$Artifact, [Parameter(Mandatory = $true)][string]$NotesPath)
     $version = $Artifact.Version
     $tag = $Artifact.Tag
@@ -209,23 +232,30 @@ function Publish-Release {
     $assets = @($Artifact.ExePath, $Artifact.BlockmapPath, $Artifact.LatestPath, $Artifact.SumsPath)
 
     if ($DryRun) {
-        Write-Host "[dry-run] gh release create $tag --title `"$productName $version`" --latest --notes-file $NotesPath $($assets -join ' ')" -ForegroundColor DarkGray
+        Write-Host "[dry-run] gh release create $tag --title `"$productName $version`" --draft --notes-file $NotesPath $($assets -join ' ')" -ForegroundColor DarkGray
         Write-Host ''
         Write-Host '--- release notes ---' -ForegroundColor DarkGray
         Get-Content -Path $NotesPath | ForEach-Object { Write-Host $_ -ForegroundColor DarkGray }
         exit 0
     }
 
-    # --latest: electron-updater finds the newest version through the repository's latest release.
-    & gh release create $tag --title "$productName $version" --latest --notes-file $NotesPath @assets
+    # --draft, and no --latest: electron-updater finds the newest version through the
+    # repository's latest release, and a release that still lacks latest-mac.yml would fail
+    # every Mac's update check. A draft is nobody's latest; ci-release-mac.ps1 publishes it.
+    & gh release create $tag --title "$productName $version" --draft --notes-file $NotesPath @assets
     if ($LASTEXITCODE -ne 0) { throw "gh release create failed for $tag" }
-    Write-Host "created GitHub release $tag" -ForegroundColor Green
+    Write-Host "created the draft release $tag - the macOS job adds its files and publishes it" -ForegroundColor Green
+
+    # The workflow reads this file and hands the tag to the macOS job. A file in this checkout
+    # and not GITHUB_OUTPUT: the test suite runs this script against stubs inside the very step
+    # whose output that would be.
+    [IO.File]::WriteAllText($draftTagPath, "$tag`n", (New-Object System.Text.UTF8Encoding($false)))
 
     if ($env:GITHUB_STEP_SUMMARY) {
         $lines = @(
-            '## Released',
+            '## Draft release created',
             '',
-            "- **$productName $version** - tag ``$tag``",
+            "- **$productName $version** - tag ``$tag``, not public yet: the macOS job adds its files and publishes it",
             "- ``$exeName`` ($($Artifact.SizeMb) MB)",
             "- sha256 ``$($Artifact.Hash)``"
         )
@@ -235,15 +265,22 @@ function Publish-Release {
 }
 
 $notesPath = Join-Path ([IO.Path]::GetTempPath()) "release-notes-$PID.md"
+# Names the draft this run created, for the workflow (see Publish-Release). One left over from
+# an earlier run must not send the macOS job after a release this run did not make.
+$draftTagPath = Join-Path $appRoot 'release/draft-tag.txt'
+if (Test-Path $draftTagPath) { Remove-Item -Path $draftTagPath -Force }
 
-# --- tag at HEAD: released already, or a run that stopped after pushing the tag -------------
+# --- tag at HEAD: released already, or a run that stopped after the tag or the draft --------
 # Only a tag on HEAD itself counts (never `git describe`): an older reachable tag says nothing
 # about whether this commit was released. Checked before -Version/-ForceBump, because bumping
 # past a pushed tag whose release is missing would skip that version's release for good.
 $headTags = Get-AppTags -GitArgs @('tag', '--points-at', 'HEAD', '--list', "$tagPrefix*", '--sort=-v:refname')
 $headTag = $headTags | Select-Object -First 1
 if ($headTag) {
-    if (Test-GitHubRelease -Tag $headTag) {
+    $hasRelease = Test-GitHubRelease -Tag $headTag
+    $isDraft = $false
+    if ($hasRelease) { $isDraft = Test-GitHubReleaseDraft -Tag $headTag }
+    if ($hasRelease -and -not $isDraft) {
         Write-Host "-> nothing to release: $headTag is already released" -ForegroundColor DarkGray
         if ($env:GITHUB_STEP_SUMMARY) {
             Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'No releasable commits - nothing released.' -Encoding UTF8
@@ -254,7 +291,21 @@ if ($headTag) {
     # The commit and tag are pushed already, so only the release itself is missing: no plan,
     # no tests, no version bump and no git writes - build, sum and publish what the tag holds.
     Write-Host '=== recover ===' -ForegroundColor Cyan
-    Write-Host "-> $headTag has no GitHub release - recovering it" -ForegroundColor Yellow
+    if ($isDraft) {
+        # An earlier run stopped between the draft and its publication (the macOS job failed and
+        # the whole workflow was started again). Nobody can see a draft, so it is thrown away and
+        # made again - simpler and safer than working out which of its files are complete.
+        Write-Host "-> $headTag is still a draft - an earlier run did not finish it; making it again" -ForegroundColor Yellow
+        if ($DryRun) {
+            Write-Host "    [dry-run] gh release delete $headTag --yes" -ForegroundColor DarkGray
+        } else {
+            # No --cleanup-tag: the git tag stays, only the draft goes.
+            & gh release delete $headTag --yes
+            if ($LASTEXITCODE -ne 0) { throw "gh release delete failed for the draft $headTag" }
+        }
+    } else {
+        Write-Host "-> $headTag has no GitHub release - recovering it" -ForegroundColor Yellow
+    }
     $version = (Get-Content -Path (Join-Path $appRoot 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
     if ("$tagPrefix$version" -ne $headTag) {
         throw "package.json version '$version' does not match the tag $headTag at HEAD - cannot recover its release"

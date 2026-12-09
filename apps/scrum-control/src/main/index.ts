@@ -10,7 +10,7 @@
  * doubling notifications defeats the purpose of the app.
  */
 
-import { app, globalShortcut } from 'electron';
+import { app, globalShortcut, session } from 'electron';
 import { join } from 'node:path';
 import { ActivityService } from '../core/activity/service.ts';
 import { REFRESH_CADENCE_MS } from '../core/context/windowSource.ts';
@@ -18,13 +18,15 @@ import { createEngine } from '../core/createEngine.ts';
 import type { SessionId } from '../core/model/types.ts';
 import { needsYouCount } from '../core/projects/attention.ts';
 import { ProjectsService } from '../core/projects/service.ts';
+import { PrototypeServer } from '../core/prototypes/server.ts';
 import { createVsCodeFolderReader } from '../core/projects/vscodeFolders.ts';
 import { RepositoryService } from '../core/repository/service.ts';
 import { IPC, type FocusResult, type ProtocolRegistration } from '../shared/ipc.ts';
 import { loadActivityCache, saveActivityCache } from './activityStore.ts';
-import { applyAutostart, AUTOSTART_FLAG, healAutostartPath } from './autostart.ts';
+import { applyAutostart, healAutostartPath, startedAtLogin } from './autostart.ts';
 import { FavouritesStore } from './favouritesStore.ts';
-import { WindowFocuser } from './focus/focuser.ts';
+import { WindowFocuser, type Focuser } from './focus/focuser.ts';
+import { MacFocuser } from './focus/mac.ts';
 import { createWindowLister } from './focus/windowList.ts';
 import { createWindowProbe } from './focus/windowProbe.ts';
 import { InboxStore, inboxKey } from './inboxStore.ts';
@@ -32,6 +34,7 @@ import { broadcast, registerIpc } from './ipc.ts';
 import { runAppUserModelId } from './icon-assets.ts';
 import { Notifier } from './notifier.ts';
 import { overlayImage } from './overlay.ts';
+import { declarePrototypeScheme, servePrototypes } from './prototypes.ts';
 import { SettingsStore } from './settings.ts';
 import { ShortcutManager } from './shortcuts.ts';
 import { surfaceToShow } from './surface.ts';
@@ -42,7 +45,7 @@ import {
   toastActionFromArgv,
   type ToastAction,
 } from './toast-protocol.ts';
-import { announceUpdatedVersion, createUpdater } from './updater.ts';
+import { announceUpdatedVersion, createUpdater, reportFailedMacInstall } from './updater.ts';
 import { WindowManager } from './windows.ts';
 
 export { surfaceToShow };
@@ -92,25 +95,32 @@ async function bootstrap(): Promise<void> {
   // Required on Windows for toasts to be attributed to this app (F5). A dev run has an ID of
   // its own, so it never claims the installed app's one.
   app.setAppUserModelId(runAppUserModelId());
-  const protocolRegistration: ProtocolRegistration = dataDirOverride
-    ? { state: 'unsupported' }
-    : registerToastProtocol();
+  // Toast buttons exist on Windows only, so no other platform registers the scheme.
+  const protocolRegistration: ProtocolRegistration =
+    dataDirOverride || process.platform !== 'win32' ? { state: 'unsupported' } : registerToastProtocol();
   // The self-update check and the opt-in exact-context-window lookup are the only requests the
   // app makes, so there is nothing here for Electron's HTTP cache to usefully retain.
   app.commandLine.appendSwitch('disable-http-cache');
+  // The scheme the window loads prototype pages from has to be declared before the app is ready.
+  declarePrototypeScheme();
 
   await app.whenReady();
+
+  // Prototype pages are read from the project folders by main and nowhere else (CONCEPT §13).
+  const prototypes = new PrototypeServer();
+  servePrototypes(session.defaultSession, prototypes);
 
   const settings = new SettingsStore(app.getPath('userData'));
 
   // The updater exists only where an update can actually be applied — a packaged Windows
-  // install. A dev run constructs nothing at all, so there is no object that could check or
+  // or macOS install. A dev run constructs nothing at all, so there is no object that could check or
   // download anything. `enabled` follows the setting (on by default); nothing is requested while
   // it is off. A download that completes while the app runs is offered once ("Install and
   // restart"); otherwise it installs quietly on the next quit.
   const updater = createUpdater({
     enabled: settings.get().updates.enabled,
     onChange: (status) => broadcast(IPC.updateStatusChanged, status),
+    dataDir: app.getPath('userData'),
   });
 
   // Heal first (a login item from an earlier install may point at an old EXE path), then
@@ -141,7 +151,16 @@ async function bootstrap(): Promise<void> {
     userDataDir: app.getPath('userData'),
   });
 
-  const focuser = new WindowFocuser({ ideWindows: () => engine.getIdeWindows() });
+  // VS Code's own list of the folders it has open: the projects service reads it, and on macOS
+  // it is what tells a jump which window to ask for.
+  const vscodeFolders = createVsCodeFolderReader(app.getPath('appData'));
+
+  // macOS enumerates no windows (that needs a permission the app does not ask for): it finds the
+  // app that hosts a session and brings it forward. Windows picks the window itself.
+  const focuser: Focuser =
+    process.platform === 'darwin'
+      ? new MacFocuser({ ideWindows: () => engine.getIdeWindows(), openFolders: () => vscodeFolders().opened })
+      : new WindowFocuser({ ideWindows: () => engine.getIdeWindows() });
 
   // Open VS Code windows, scrum state and the projects built from them (CONCEPT sections 3, 4).
   // The window list is read on every engine tick, so it is cached and can never throw. The
@@ -152,7 +171,8 @@ async function bootstrap(): Promise<void> {
     configDir: paths.root,
     listWindows: createWindowLister(),
     // VS Code's own folder list, so a window with no Claude lock and no session is found too.
-    vscodeFolders: createVsCodeFolderReader(process.env.APPDATA),
+    // `%APPDATA%` on Windows, `~/Library/Application Support` on macOS.
+    vscodeFolders,
     extraKnownPaths: () => repository.getState().projects.map((p) => p.path),
   });
 
@@ -210,7 +230,7 @@ async function bootstrap(): Promise<void> {
     const rose = settled && lastNeedsYou !== null && count > lastNeedsYou;
     lastNeedsYou = count;
     const overlay = overlayImage(count);
-    windows.setOverlay(overlay?.image ?? null, overlay ? `${count} need${count === 1 ? 's' : ''} you` : '');
+    windows.setOverlay(overlay?.image ?? null, overlay ? `${count} need${count === 1 ? 's' : ''} you` : '', overlay?.label ?? '');
     if (rose) windows.flash();
   }
 
@@ -282,6 +302,7 @@ async function bootstrap(): Promise<void> {
     onInboxChanged: updateAttention,
     activity,
     favourites,
+    prototypes,
   });
 
   // Opt-in exact-context-window refresh (story 005, D6). `refresh()` is a no-op while the
@@ -327,7 +348,7 @@ async function bootstrap(): Promise<void> {
   broadcast(IPC.shortcutStatusChanged, shortcutManager.status());
 
   // Started by the login item: the window waits in the taskbar instead of taking the screen.
-  const startedByAutostart = process.argv.includes(AUTOSTART_FLAG);
+  const startedByAutostart = startedAtLogin(process.argv);
 
   // `--show [inbox|active|projects|settings]` picks the view. Useful when starting the app from
   // a terminal to check a change; without it the window opens on the view used last.
@@ -337,6 +358,8 @@ async function bootstrap(): Promise<void> {
   mainWindow.on('closed', () => quit());
   updateAttention();
   void repository.start().then(() => activity.start());
+  // macOS: an update that could not replace the app is reported now, with the window up.
+  void reportFailedMacInstall(app.getPath('userData'));
 
   // A toast button (D6) reaches us as a *new* process launched by the shell for the
   // `scrum-control://` URI; the lock above bounces it here with its argv. Anything else is a
@@ -354,6 +377,11 @@ async function bootstrap(): Promise<void> {
   if (startupAction) runToastAction(startupAction);
 
   app.on('window-all-closed', () => quit());
+
+  // macOS: a click on the dock icon while the window is minimized.
+  app.on('activate', () => {
+    windows.openMain();
+  });
 
   app.on('before-quit', () => {
     void teardown();

@@ -694,6 +694,13 @@
   color: var(--text);
 }
 
+.crumbs .crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .crumbs .sep {
   color: var(--text-faint);
 }

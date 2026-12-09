@@ -18,13 +18,15 @@ asarUnpack:
   - assets/icons/**/*
 
 # This block is what makes electron-builder write the update metadata: `latest.yml` and the
-# `.blockmap` next to the installer, and `app-update.yml` inside the app, which tells
-# electron-updater (src/main/updater.ts) where to look. It is gated on `publish` being configured,
-# not on the `--publish` CLI flag - so `npm run package` passes `--publish never` explicitly and
-# nothing here ever uploads: without the flag electron-builder turns publishing on by itself when
-# it detects CI. The release workflow publishes through `gh release create` in
-# scripts/ci-release.ps1, and marks that release as the repository's latest, which is where
-# electron-updater's GitHub provider looks.
+# `.blockmap` next to the installer (`latest-mac.yml` and the `.zip.blockmap` files on macOS),
+# and `app-update.yml` inside the app, which tells electron-updater (src/main/updater.ts) where
+# to look. It is gated on `publish` being configured,
+# not on the `--publish` CLI flag - so `npm run package` and `npm run package:mac` pass
+# `--publish never` explicitly and nothing here ever uploads: without the flag electron-builder
+# turns publishing on by itself when it detects CI. The release workflow publishes through `gh`:
+# scripts/ci-release.ps1 creates the release as a draft with the Windows files,
+# scripts/ci-release-mac.ps1 adds the macOS files and only then publishes it and marks it as the
+# repository's latest, which is where electron-updater's GitHub provider looks.
 publish:
   provider: github
   owner: Hantsch
@@ -52,3 +54,36 @@ nsis:
   uninstallDisplayName: Scrum Control
   # Removes the autostart entry and the toast protocol on uninstall (not on update).
   include: assets/installer.nsh
+
+# macOS, built on a Mac only: by the release workflow's macOS job, or with `npm run package:mac`.
+# Both architectures and both targets come from ONE electron-builder run, so that the one
+# `latest-mac.yml` it writes names the arm64 zip and the x64 zip - two runs would overwrite each
+# other's file. The dmg is what a person downloads; the zip is what the self-update reads
+# (electron-updater picks the architecture by the `arm64` in the file name).
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  category: public.app-category.developer-tools
+  # A 1024 px PNG from `npm run icons`; electron-builder turns it into the .icns. It lies outside
+  # assets/icons/ so that it is not shipped inside the app (see `files` above).
+  icon: assets/mac/icon.png
+  # No Apple developer account: the app gets an ad-hoc signature. `"-"` has to be spelled out -
+  # with no identity at all electron-builder leaves the app unsigned, and an unsigned app does
+  # not start on Apple silicon ("is damaged"). Hardened runtime is for notarized apps and makes
+  # an ad-hoc signed Electron app fail library validation, so it is off, and so is notarization.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  # No spaces, for the same reason as the installer's name above; `${arch}` is arm64 or x64.
+  artifactName: ScrumControl-${version}-${arch}-mac.${ext}
+
+# The dmg is never an update source, so it gets no blockmap and no entry in `latest-mac.yml`.
+dmg:
+  writeUpdateInfo: false

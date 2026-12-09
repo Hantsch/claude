@@ -89,6 +89,7 @@ function repoProject(name: string, cards: ScrumCard[]): RepoProject {
     branch: 'main',
     hasScrum: true,
     scrum: scrumSummary(path, { cards }),
+    storage: null,
     error: null,
   };
 }
@@ -227,6 +228,10 @@ describe('a card on screen', () => {
       { type: 'text', text: ': ' },
       { type: 'bold', text: 'push' },
       { type: 'text', text: ' and see the log.' },
+    ]);
+    expect(inlineParts('~~Open: which one?~~ answered, a ~ b ~~ c')).toEqual([
+      { type: 'strike', text: 'Open: which one?' },
+      { type: 'text', text: ' answered, a ~ b ~~ c' },
     ]);
     expect(inlineParts('plain')).toEqual([{ type: 'text', text: 'plain' }]);
     expect(inlineParts('')).toEqual([]);

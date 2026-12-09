@@ -14,6 +14,7 @@ import { ProjectsHub } from './components/repo/ProjectsHub.tsx';
 import { Rail } from './components/shell/Rail.tsx';
 import { TitleBar } from './components/shell/TitleBar.tsx';
 import { useAppData } from './data.tsx';
+import { hasAppModifier, isMac } from './lib/platform.ts';
 
 /** The views in Ctrl+1..5 order. */
 const VIEW_BY_KEY: Record<string, MainTab> = {
@@ -29,7 +30,7 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      if (!hasAppModifier(event) || event.altKey || event.shiftKey) return;
       const tab = VIEW_BY_KEY[event.key];
       if (tab === undefined) return;
       event.preventDefault();
@@ -40,7 +41,7 @@ export function App(): React.JSX.Element {
   }, [navigate]);
 
   return (
-    <div className={`app${windowState.focused ? '' : ' unfocused'}`}>
+    <div className={`app${windowState.focused ? '' : ' unfocused'}${isMac ? ' mac' : ''}`}>
       <Rail />
       <div className="main">
         <TitleBar />

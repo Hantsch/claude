@@ -43,6 +43,13 @@ import {
   type WindowInfo,
 } from './win32.ts';
 
+/** What main asks of a focuser: Windows picks a window, macOS brings the hosting app forward (`mac.ts`). */
+export interface Focuser {
+  backendName(): string;
+  focus(session: SessionView): Promise<FocusResult>;
+  focusProject(project: { path: string; windowPid: number | null }): FocusResult | Promise<FocusResult>;
+}
+
 export interface WindowFocuserDeps {
   ideWindows: () => IdeWindowRef[];
   /** Visible top-level windows. Defaults to the real enumeration; tests inject a list. */
@@ -58,7 +65,7 @@ interface ActivateOutcome {
   confidence?: MatchConfidence;
 }
 
-export class WindowFocuser {
+export class WindowFocuser implements Focuser {
   private readonly deps: WindowFocuserDeps;
 
   constructor(deps: WindowFocuserDeps) {

@@ -1,9 +1,17 @@
 name: scrum-control-release
 
 # Releases Scrum Control (apps/scrum-control/) as tag scrum-control-v<version>: a GitHub release,
-# marked latest, with the NSIS installer, its .blockmap and latest.yml - what the app's opt-in
-# self-update (electron-updater) reads from the latest release - plus SHA256SUMS.txt. The plugins have
-# their own release workflow (release.yml) and their own tags in the same repository.
+# marked latest, with the Windows installer, its .blockmap and latest.yml, the macOS dmg and zip
+# files with latest-mac.yml - what the app's self-update (electron-updater) reads from the latest
+# release - plus SHA256SUMS.txt. The plugins have their own release workflow (release.yml) and
+# their own tags in the same repository.
+#
+# Two jobs, because each platform builds only on itself. The Windows job decides whether a release
+# is due, bumps, tags, pushes and creates the release as a DRAFT with its files; the macOS job
+# adds its files and only then publishes the release. So the latest release always has both
+# latest.yml and latest-mac.yml, and no installed app is offered a version before its files are
+# there. If the macOS job fails, the release stays a draft: "Re-run failed jobs" finishes it, and
+# so does a whole new run while the release commit is still the tip of the branch (see Plan).
 #
 # The first release has no tag to derive a bump from: plan-release.ps1 then answers "initial" and
 # the run ships the version package.json already carries (0.1.0).
@@ -32,13 +40,14 @@ on:
         type: boolean
         default: false
 
-# Needed to push the release commit + tag and to create the GitHub release.
+# Needed to push the release commit + tag, and to create, complete and publish the GitHub release.
 permissions:
   contents: write
 
 # The SAME group as release.yml (the plugin releases), on purpose: both push a release commit and
 # tags to main, and two such pushes must never run at once. A run waits for the other to finish
-# instead of cancelling it. (GitHub keeps one waiting run per group, so a third run arriving
+# instead of cancelling it; the group is held until the macOS job is through as well.
+# (GitHub keeps one waiting run per group, so a third run arriving
 # while two are queued replaces the waiting one - re-run it with workflow_dispatch if a release
 # was skipped that way.)
 concurrency:
@@ -53,6 +62,10 @@ jobs:
     # The release commit itself is chore(release) and would be skipped anyway; the marker
     # makes it explicit and saves a run.
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    outputs:
+      # The tag of the draft release this run created; empty when nothing was released (and in a
+      # dry run). It is what starts the macOS job.
+      tag: ${{ steps.draft.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +83,7 @@ jobs:
         shell: pwsh
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $plan = & ./apps/scrum-control/scripts/plan-release.ps1
           $plan | ForEach-Object { Write-Host $_ }
@@ -77,6 +91,27 @@ jobs:
           if (-not $bumpLine) { throw 'plan-release.ps1 returned no bump level' }
           $bump = ($bumpLine -split '=', 2)[1].Trim()
           $due = ($env:EVENT -eq 'workflow_dispatch') -or ($bump -ne 'none')
+          if (-not $due) {
+            # No new commits - but a release tag on HEAD whose GitHub release is missing or still
+            # a draft is a release that an earlier attempt did not finish ("Re-run all jobs" after
+            # a failed macOS job, say). That is due as well: ci-release.ps1 makes the draft again.
+            # One request, and only when HEAD carries such a tag at all.
+            $headTag = @(git tag --points-at HEAD --list 'scrum-control-v*') |
+              Where-Object { $_ -match '^scrum-control-v\d+\.\d+\.\d+$' } | Select-Object -First 1
+            if ($headTag) {
+              $ErrorActionPreference = 'Continue'
+              $isDraft = gh release view $headTag --json isDraft --jq '.isDraft' 2>$null
+              $unfinished = ($LASTEXITCODE -ne 0) -or ("$isDraft".Trim() -eq 'true')
+              # The runner ends a pwsh step with the last native exit code; "no such release" is
+              # an answer here, not a failure.
+              $global:LASTEXITCODE = 0
+              $ErrorActionPreference = 'Stop'
+              if ($unfinished) {
+                $due = $true
+                Write-Host "$headTag is on HEAD and not published - finishing that release"
+              }
+            }
+          }
           Write-Host "due=$due"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "due=$($due.ToString().ToLower())" -Encoding UTF8
           if (-not $due) {
@@ -122,6 +157,24 @@ jobs:
           if ($env:INPUT_DRY_RUN -eq 'true') { $params['DryRun'] = $true }
           ./apps/scrum-control/scripts/ci-release.ps1 @params
 
+      # ci-release.ps1 leaves the tag of the draft it created in release/draft-tag.txt, and no file
+      # when it released nothing. A file and not an output of the step above: the script's own
+      # test suite runs it against stubs inside that very step.
+      - name: Hand the draft to the macOS job
+        id: draft
+        if: steps.plan.outputs.due == 'true'
+        shell: pwsh
+        run: |
+          $file = 'apps/scrum-control/release/draft-tag.txt'
+          if (Test-Path $file) {
+            $tag = (Get-Content -Path $file -Raw).Trim()
+            if ($tag -notmatch '^scrum-control-v\d+\.\d+\.\d+$') { throw "unexpected content in ${file}: '$tag'" }
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag" -Encoding UTF8
+            Write-Host "draft release: $tag"
+          } else {
+            Write-Host 'no draft release was created - the macOS job does not run'
+          }
+
       - uses: actions/upload-artifact@v4
         if: always() && steps.plan.outputs.due == 'true'
         with:
@@ -129,3 +182,41 @@ jobs:
           path: apps/scrum-control/test-results/vitest.json
           retention-days: 14
           if-no-files-found: ignore
+
+  # The second half of a release, on a Mac because only a Mac builds and signs a Mac app. It runs
+  # only when the job above created a draft, so a push that releases nothing costs no macOS
+  # minute. "Re-run failed jobs" on a run whose macOS job failed runs just this job again, with
+  # the same tag; the draft it finishes is visible to nobody until then.
+  release-mac:
+    name: macOS files, publish
+    needs: release
+    if: needs.release.outputs.tag != ''
+    # Apple silicon. electron-builder packs the Intel (x64) app on it as well, and both have to
+    # come from one run: they share one latest-mac.yml.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The released commit, not the branch: main may have moved on since the tag was pushed.
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/scrum-control/.node-version
+          cache: npm
+          cache-dependency-path: apps/scrum-control/package-lock.json
+
+      - name: Install
+        run: npm ci
+        working-directory: apps/scrum-control
+
+      # Builds the dmg and zip files, checks latest-mac.yml and the signatures, uploads everything
+      # to the draft and publishes it. No certificate and no secret beyond the workflow's own
+      # token: the app is ad-hoc signed (electron-builder.yml, mac.identity).
+      - name: Build, upload, publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The tag goes through the environment, never into the script text.
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: ./apps/scrum-control/scripts/ci-release-mac.ps1 -Tag $env:RELEASE_TAG

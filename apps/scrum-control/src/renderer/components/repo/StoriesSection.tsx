@@ -3,8 +3,9 @@
  * not, and what is planned after the sprint that runs.
  */
 
-import { useState } from 'react';
-import type { ProjectScrumDetail } from '../../../core/repository/types.ts';
+import { useEffect, useMemo, useState } from 'react';
+import type { DoneStoryView, ProjectScrumDetail } from '../../../core/repository/types.ts';
+import { api } from '../../api.ts';
 import {
   STORY_FILTERS,
   filterStories,
@@ -23,11 +24,16 @@ import { SkeletonLines } from './RoadmapSection.tsx';
 let rememberedStoryFilter: StoryFilter = 'all';
 
 export function StoriesSection({
+  projectKey,
   detail,
   loading,
+  onOpenStory,
 }: {
+  projectKey: string;
   detail: ProjectScrumDetail | null;
   loading: boolean;
+  /** Opens a story's page. */
+  onOpenStory: (storyId: string) => void;
 }): React.JSX.Element {
   const [filter, setFilterState] = useState<StoryFilter>(rememberedStoryFilter);
   const setFilter = (next: StoryFilter): void => {
@@ -81,7 +87,19 @@ export function StoriesSection({
             <span role="columnheader">Sprint</span>
           </div>
           {shown.map((story) => (
-            <div key={story.id} className="rp-tr" role="row">
+            <div
+              key={story.id}
+              className="rp-tr rp-open"
+              role="row"
+              tabIndex={0}
+              title={`Open story ${story.id}`}
+              onClick={() => onOpenStory(story.id)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                onOpenStory(story.id);
+              }}
+            >
               <span className="rp-id mono" role="cell">
                 {story.id}
               </span>
@@ -125,8 +143,122 @@ export function StoriesSection({
           ))}
         </div>
       )}
-      {detail !== null && detail.storiesDone > 0 && <p className="rp-sectionfoot rp-faint">+ {detail.storiesDone} done</p>}
+      {detail !== null && detail.storiesDone > 0 && (
+        <DoneStories projectKey={projectKey} count={detail.storiesDone} onOpenStory={onOpenStory} />
+      )}
     </Section>
+  );
+}
+
+/** Which projects have their finished stories unfolded, for the session: the way back from a story finds the list open. */
+const unfoldedDone = new Set<string>();
+/** More finished stories than this are listed only after a search narrowed them. */
+const DONE_SHOWN = 60;
+
+/** The finished stories, folded away under the open ones: read when unfolded, searchable, each opens its page. */
+function DoneStories({
+  projectKey,
+  count,
+  onOpenStory,
+}: {
+  projectKey: string;
+  count: number;
+  onOpenStory: (storyId: string) => void;
+}): React.JSX.Element {
+  const [isOpen, setOpenState] = useState(() => unfoldedDone.has(projectKey));
+  const [stories, setStories] = useState<DoneStoryView[] | null>(null);
+  const [query, setQuery] = useState('');
+  const setOpen = (next: boolean): void => {
+    if (next) unfoldedDone.add(projectKey);
+    else unfoldedDone.delete(projectKey);
+    setOpenState(next);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+    api.getDoneStories(projectKey).then(
+      (list) => {
+        if (isCurrent) setStories(list);
+      },
+      () => {
+        if (isCurrent) setStories([]);
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen, projectKey, count]);
+
+  const found = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word !== '');
+    const list = stories ?? [];
+    if (words.length === 0) return list;
+    return list.filter((story) => {
+      const text = `${story.id} ${story.title} ${story.sprint ?? ''} ${story.result}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  }, [stories, query]);
+
+  return (
+    <div className="rp-done">
+      <p className="rp-sectionfoot">
+        <button type="button" className="btn ghost small" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+          {isOpen ? 'Hide' : 'Show'} {count} done
+        </button>
+        {isOpen && (
+          <input
+            type="search"
+            className="rp-done-search"
+            value={query}
+            placeholder="Search the finished stories"
+            aria-label="Search the finished stories"
+            spellCheck={false}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        )}
+      </p>
+      {isOpen &&
+        (stories === null ? (
+          <SkeletonLines count={3} />
+        ) : found.length === 0 ? (
+          <p className="rp-quiet">{stories.length === 0 ? 'done/INDEX.md lists no story.' : 'No finished story matches.'}</p>
+        ) : (
+          <div className="rp-table rp-done-table" role="table" aria-label="Finished stories">
+            {found.slice(0, DONE_SHOWN).map((story) => (
+              <div
+                key={story.id}
+                className="rp-tr rp-open rp-done-row"
+                role="row"
+                tabIndex={0}
+                title={story.result === '' ? `Open story ${story.id}` : story.result}
+                onClick={() => onOpenStory(story.id)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  onOpenStory(story.id);
+                }}
+              >
+                <span className="rp-id mono" role="cell">
+                  {story.id}
+                </span>
+                <span className="ellipsis" role="cell">
+                  {story.title}
+                </span>
+                <span className="ellipsis rp-faint" role="cell">
+                  {story.hasFile ? story.result : 'file cleaned up'}
+                </span>
+                <span role="cell">{story.sprint !== null && <span className="rp-mini mono">{story.sprint}</span>}</span>
+              </div>
+            ))}
+            {found.length > DONE_SHOWN && (
+              <p className="rp-sectionfoot rp-faint">
+                {found.length - DONE_SHOWN} more: search to narrow them down.
+              </p>
+            )}
+          </div>
+        ))}
+    </div>
   );
 }
 
@@ -142,11 +274,14 @@ export function NextSprintsSection({
   detail,
   loading,
   unassigned,
+  onOpenStory,
 }: {
   detail: ProjectScrumDetail | null;
   loading: boolean;
   /** Open stories that are in no sprint, for the line shown when nothing is planned. */
   unassigned: number;
+  /** Opens a story's page. */
+  onOpenStory: (storyId: string) => void;
 }): React.JSX.Element {
   const [showAll, setShowAll] = useState(false);
   const { planned, finished } = upcomingSprints(detail?.sprints ?? []);
@@ -197,9 +332,15 @@ export function NextSprintsSection({
               {sprint.stories.length > 0 && (
                 <span className="rp-ms-sprints">
                   {sprint.stories.map((story) => (
-                    <span key={story.id} className={`rp-mini mono${story.isDone ? ' done' : ''}`} title={story.title}>
+                    <button
+                      key={story.id}
+                      type="button"
+                      className={`rp-mini mono${story.isDone ? ' done' : ''}`}
+                      title={`${story.title} - open the story`}
+                      onClick={() => onOpenStory(story.id)}
+                    >
                       {story.id}
-                    </span>
+                    </button>
                   ))}
                 </span>
               )}

@@ -13,18 +13,48 @@
 import { EventEmitter } from 'node:events';
 import { basename } from 'node:path';
 import { normalizePathKey } from '../adapters/claude/paths.ts';
-import { scan as defaultScan } from '../scrum/parser.ts';
-import type { Reader, Snapshot } from '../scrum/parser.ts';
-import { createFsReader } from '../scrum/reader.ts';
+import {
+  scan as defaultScan,
+  markdownSections,
+  scanDoneStories,
+  scanFootprint,
+  scanStory,
+  scrumPaths,
+} from '../scrum/parser.ts';
+import type { Footprint, FootprintItem, Reader, Snapshot, StoryDetail, StorySection } from '../scrum/parser.ts';
+import { createFsReader, listTree } from '../scrum/reader.ts';
 import { summarize } from '../scrum/summarize.ts';
 import { projectDetail } from './detail.ts';
 import { directoryExists, discoverProjects, inspectFolder } from './discover.ts';
 import type { DirExists, FoundProject } from './discover.ts';
+import { cleanupBlocker, storageSummary } from './story.ts';
 import { suggestRoots } from './suggest.ts';
-import type { ProjectDetail, RepoProject, RepoState } from './types.ts';
+import type { DoneStoryView, ProjectDetail, RepoProject, RepoState, StorageSummary } from './types.ts';
 
 const DEFAULT_REFRESH_MS = 5 * 60_000;
 const DEFAULT_CONCURRENCY = 4;
+/** A project's files are measured again after this long; the figure changes slowly. */
+const DEFAULT_STORAGE_TTL_MS = 30 * 60_000;
+/** ...and sooner for the project whose page is open. */
+const PAGE_STORAGE_TTL_MS = 5 * 60_000;
+/** Measuring reads more than a scan does, so fewer run at once. */
+const STORAGE_CONCURRENCY = 2;
+
+/** A story read for its page: the parser's detail, the linked prototypes' records, and the folder the pages are served from. */
+export interface StoryRead {
+  detail: StoryDetail;
+  /** The text of each linked prototype's record as sections, by prototype id. */
+  docs: Map<string, StorySection[]>;
+  /** The prototypes folder, absolute. */
+  prototypesDir: string;
+}
+
+/** What a cleanup may remove right now, from a read made for it. */
+export interface CleanupRead {
+  history: FootprintItem[];
+  /** Why nothing may be removed now (a sprint or a release check runs); null otherwise. */
+  blocked: string | null;
+}
 
 export interface RepositoryServiceOptions {
   /** The configured roots, read on every refresh. */
@@ -42,6 +72,10 @@ export interface RepositoryServiceOptions {
   concurrency?: number;
   /** Whether a path is a directory. Default: a read-only `stat`. */
   exists?: DirExists;
+  /** Measures a project's ai-scrum files. Default: the parser over a read-only walk; `null` measures nothing. */
+  footprint?: ((root: string) => Promise<Footprint>) | null;
+  /** How long a measurement stands; default 30 minutes. */
+  storageTtlMs?: number;
 }
 
 /** What `readProject` needs to know about a folder. */
@@ -49,7 +83,9 @@ type Located = Pick<FoundProject, 'key' | 'path' | 'name' | 'root' | 'group' | '
 
 /** The state without what changes on every pass (`readAt`, `scannedAt`): is it a different state? */
 function fingerprint(state: RepoState): string {
-  return JSON.stringify({ ...state, scannedAt: null }, (key, value: unknown) => (key === 'readAt' ? undefined : value));
+  return JSON.stringify({ ...state, scannedAt: null }, (key, value: unknown) =>
+    key === 'readAt' || key === 'measuredAt' ? undefined : value,
+  );
 }
 
 async function runLimited<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
@@ -66,6 +102,10 @@ export class RepositoryService {
   private readonly scanFn: NonNullable<RepositoryServiceOptions['scan']>;
   private readonly now: () => number;
   private readonly exists: DirExists;
+  private readonly footprintFn: ((root: string) => Promise<Footprint>) | null;
+  /** The last measurement per project key; it outlives a rescan. */
+  private readonly storage = new Map<string, StorageSummary>();
+  private measuring: Promise<void> | null = null;
   private state: RepoState;
   private lastEmitted = '';
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -78,6 +118,8 @@ export class RepositoryService {
     this.scanFn = options.scan ?? defaultScan;
     this.now = options.now ?? Date.now;
     this.exists = options.exists ?? directoryExists;
+    this.footprintFn =
+      options.footprint === undefined ? (root) => scanFootprint({ ...this.reader, tree: listTree }, root) : options.footprint;
     this.state = this.emptyState();
     this.lastEmitted = fingerprint(this.getState());
   }
@@ -165,7 +207,70 @@ export class RepositoryService {
     const known = this.getProject(normalizePathKey(trimmed));
     const { project, snapshot } = await this.readFolder(trimmed, known);
     if (known !== undefined && !this.disposed) this.replaceProject(project);
+    // The page shows the last figure at once; a stale one is measured behind it.
+    const measuredAt = project.storage?.measuredAt ?? Number.NEGATIVE_INFINITY;
+    if (project.hasScrum && this.now() - measuredAt >= PAGE_STORAGE_TTL_MS) void this.measure(project.path);
     return { project, detail: snapshot !== null && snapshot.hasScrum ? projectDetail(snapshot) : null };
+  }
+
+  /** One story of a project, read fresh, with the records of its prototypes; null for an unknown id. */
+  async story(path: string, id: string): Promise<StoryRead | null> {
+    const root = path.replace(/[\\/]+$/, '');
+    const detail = await scanStory(this.reader, root, id);
+    if (detail === null) return null;
+    const docs = new Map<string, StorySection[]>();
+    for (const proto of detail.prototypes) {
+      const text = proto.doc === null ? null : await this.reader.read(`${root}/${proto.doc}`);
+      if (text !== null) docs.set(proto.id, markdownSections(text));
+    }
+    return { detail, docs, prototypesDir: (await scrumPaths(this.reader, root)).prototypes };
+  }
+
+  /** The finished stories of a project, newest first. */
+  async doneStories(path: string): Promise<DoneStoryView[]> {
+    return (await scanDoneStories(this.reader, path.replace(/[\\/]+$/, ''))).map((story) => ({ ...story }));
+  }
+
+  /**
+   * Measures one project's ai-scrum files now and keeps the figure; null when measuring is off
+   * or the folders could not be read.
+   */
+  async measure(path: string): Promise<Footprint | null> {
+    if (this.footprintFn === null || this.disposed) return null;
+    const root = path.replace(/[\\/]+$/, '');
+    try {
+      const footprint = await this.footprintFn(root);
+      if (this.disposed) return null;
+      const key = normalizePathKey(root);
+      const summary = storageSummary(footprint, this.now());
+      this.storage.set(key, summary);
+      const known = this.getProject(key);
+      if (known !== undefined && known.hasScrum) this.replaceProject({ ...known, storage: summary });
+      return footprint;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * What a cleanup may remove in a project, from a scan and a measurement made now. Null when
+   * the project has no ai-scrum state or could not be read.
+   */
+  async cleanupRead(path: string): Promise<CleanupRead | null> {
+    const root = path.replace(/[\\/]+$/, '');
+    try {
+      const snapshot = await this.scanFn(this.reader, root, this.now());
+      const footprint = snapshot.hasScrum ? await this.measure(root) : null;
+      if (footprint === null) return null;
+      return { history: footprint.history, blocked: cleanupBlocker(snapshot) };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Resolves when no measurement is under way: for tests and for a caller that wants the figures now. */
+  async whenMeasured(): Promise<void> {
+    while (this.measuring !== null) await this.measuring;
   }
 
   async dispose(): Promise<void> {
@@ -237,6 +342,23 @@ export class RepositoryService {
       scanning: this.again,
     };
     this.emitIfChanged();
+    this.measureStale();
+  }
+
+  /** Measures, behind the pass, the projects whose figure is missing or old; the tiles fill in as they arrive. */
+  private measureStale(): void {
+    if (this.footprintFn === null || this.measuring !== null || this.disposed) return;
+    const ttl = this.options.storageTtlMs ?? DEFAULT_STORAGE_TTL_MS;
+    const now = this.now();
+    const due = this.state.projects.filter(
+      (project) => project.hasScrum && now - (project.storage?.measuredAt ?? Number.NEGATIVE_INFINITY) >= ttl,
+    );
+    if (due.length === 0) return;
+    this.measuring = runLimited(due, STORAGE_CONCURRENCY, async (project) => {
+      await this.measure(project.path);
+    }).finally(() => {
+      this.measuring = null;
+    });
   }
 
   /** Lists a folder and reads it; `known` supplies root and group. */
@@ -267,6 +389,7 @@ export class RepositoryService {
       branch: await this.readBranch(found.path),
       hasScrum: found.hasScrumMarker,
       scrum: null,
+      storage: null,
       error: null,
     };
     if (!found.hasScrumMarker) return { project, snapshot: null };
@@ -274,7 +397,10 @@ export class RepositoryService {
     try {
       const snapshot = await this.scanFn(this.reader, found.path, now);
       project.hasScrum = snapshot.hasScrum;
-      if (snapshot.hasScrum) project.scrum = summarize(snapshot, { now, hasWorkingSession: false });
+      if (snapshot.hasScrum) {
+        project.scrum = summarize(snapshot, { now, hasWorkingSession: false });
+        project.storage = this.storage.get(found.key) ?? null;
+      }
       return { project, snapshot };
     } catch (error) {
       project.error = error instanceof Error ? error.message : String(error);

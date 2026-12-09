@@ -7,10 +7,10 @@
  */
 
 import type { ProjectView } from '../../core/projects/types.ts';
-import type { RepoProject, SprintView, StoryView } from '../../core/repository/types.ts';
+import type { RepoProject, SprintView, StorageSummary, StoryView } from '../../core/repository/types.ts';
 import type { ProjectScrumSummary, ScrumCard } from '../../core/scrum/types.ts';
 import type { InboxLater } from '../../shared/ipc.ts';
-import { formatAge } from './format.ts';
+import { formatAge, formatBytes } from './format.ts';
 import { ageDays, inboxKey } from './inboxModel.ts';
 
 /** The heading of the active projects that sit in no repository folder. */
@@ -57,6 +57,8 @@ export interface HubProject {
   isFavourite: boolean;
   /** When a session last worked on it (ms): from the session logs and the live sessions; null = never seen. */
   lastActivityAt: number | null;
+  /** What its ai-scrum files weigh; null without ai-scrum, outside the project folders, or before they were measured. */
+  storage: StorageSummary | null;
 }
 
 /** What the hub knows beyond the projects themselves: the stars and the session logs. */
@@ -174,7 +176,17 @@ export function hubProjects(
   };
 
   const build = (
-    base: { key: string; name: string; path: string; group: string; elsewhere: boolean; branch: string | null; hasScrum: boolean; error: string | null },
+    base: {
+      key: string;
+      name: string;
+      path: string;
+      group: string;
+      elsewhere: boolean;
+      branch: string | null;
+      hasScrum: boolean;
+      error: string | null;
+      storage: StorageSummary | null;
+    },
     scrum: ProjectScrumSummary | null,
     view: ProjectView | null,
   ): HubProject => {
@@ -219,6 +231,7 @@ export function hubProjects(
           branch: project.branch,
           hasScrum: project.hasScrum || (scrum?.hasScrum ?? false),
           error: project.error,
+          storage: project.storage,
         },
         scrum,
         view,
@@ -239,6 +252,7 @@ export function hubProjects(
           branch: view.sessions[0]?.branch ?? null,
           hasScrum: view.scrum?.hasScrum ?? false,
           error: null,
+          storage: null,
         },
         view.scrum,
         view,
@@ -390,7 +404,21 @@ export function hubSubtitle(list: readonly HubProject[], scannedAt: number | nul
   const projects = `${list.length} project${list.length === 1 ? '' : 's'}`;
   const where = folders === 0 ? '' : ` in ${folders} folder${folders === 1 ? '' : 's'}`;
   const scanned = scannedAt === null ? '' : ` - scanned ${formatAge(Math.max(0, now - scannedAt))}`;
-  return `${projects}${where}${scanned}`;
+  // What the ai-scrum files of all of them weigh, once at least one was measured.
+  const measured = list.filter((project) => project.storage !== null);
+  const bytes = measured.reduce((sum, project) => sum + (project.storage?.bytes ?? 0), 0);
+  const storage = measured.length === 0 ? '' : ` - ai-scrum files ${formatBytes(bytes)}`;
+  return `${projects}${where}${scanned}${storage}`;
+}
+
+/** A tile's size figure and what stands behind it: `7.7 MB`, `ai-scrum files: 7.7 MB in 512 files, 6.8 MB of it history`. */
+export function storageText(storage: StorageSummary | null): { short: string; long: string } | null {
+  if (storage === null || storage.files === 0) return null;
+  const history = storage.historyBytes > 0 ? `, ${formatBytes(storage.historyBytes)} of it history that can be cleaned up` : '';
+  return {
+    short: formatBytes(storage.bytes),
+    long: `ai-scrum files: ${formatBytes(storage.bytes)} in ${storage.files} ${storage.files === 1 ? 'file' : 'files'}${history}`,
+  };
 }
 
 // --- Live state ---

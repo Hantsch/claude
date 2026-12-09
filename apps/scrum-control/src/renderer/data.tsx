@@ -115,12 +115,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }): Re
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [version, setVersion] = useState('');
   const [view, setView] = useState<MainTab>(() => initialView(window.location.search, window.localStorage));
-  const [target, setTarget] = useState<NavigateTarget>(() => ({ tab: view, projectKey: null, cardKey: null }));
+  const [target, setTarget] = useState<NavigateTarget>(() => ({ tab: view, projectKey: null, cardKey: null, storyId: null }));
 
   const navigate = useCallback((next: Partial<NavigateTarget> & { tab: MainTab }): void => {
     if (!isView(next.tab)) return;
     setView(next.tab);
-    setTarget({ projectKey: null, cardKey: null, ...next });
+    setTarget({ projectKey: null, cardKey: null, storyId: null, ...next });
     remember(next.tab);
   }, []);
 

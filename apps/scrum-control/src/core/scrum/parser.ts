@@ -12,13 +12,34 @@ export {
   isDebtDue,
   isDone,
   isRunning,
+  markdownSections,
   parseCard,
+  parseDoneIndex,
   refineProgress,
   scan,
+  scanDoneStories,
+  scanFootprint,
+  scanPrototypes,
+  scanStory,
+  scrumPaths,
   unplannedStories,
   updateHints,
   withCardAnswer,
   withoutCardAnswer,
 } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
-export type { CardReply, Reader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
-export type { Card, Snapshot, Sprint, Story } from '../../../../../plugins/scrum-cockpit/types/index';
+export type { CardReply, Reader, TreeFile, TreeReader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
+export type {
+  Card,
+  DoneStory,
+  FiledStory,
+  Footprint,
+  FootprintItem,
+  FootprintKind,
+  Prototype,
+  Snapshot,
+  Sprint,
+  Story,
+  StoryBlock,
+  StoryDetail,
+  StorySection,
+} from '../../../../../plugins/scrum-cockpit/types/index';

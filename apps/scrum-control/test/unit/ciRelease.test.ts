@@ -7,7 +7,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../fixtures/tempDir.ts';
@@ -22,7 +22,8 @@ const TAG_PREFIX = 'scrum-control-v';
 const NPM_TEST = 'npm test -- --reporter=default --reporter=json --outputFile.json=test-results/vitest.json';
 
 // One stub for both tools: logs "<tool> <args>"; `npm run package` leaves the installer, its
-// blockmap and latest.yml where the script expects them; the exit codes of `gh release view|create` come from the environment.
+// blockmap and latest.yml where the script expects them; the exit codes of `gh release view|create`
+// come from the environment, and so does the answer to "is it a draft" (`--json isDraft`).
 const STUB = `import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 const [name, ...args] = process.argv.slice(2);
@@ -38,6 +39,7 @@ if (name === 'npm' && args.join(' ') === 'run package') {
 }
 if (name === 'gh') {
   const sub = args.slice(0, 2).join(' ');
+  if (sub === 'release view' && args.includes('isDraft')) console.log(process.env.STUB_GH_IS_DRAFT ?? 'false');
   if (sub === 'release view') process.exit(Number(process.env.STUB_GH_VIEW_EXIT ?? 0));
   if (sub === 'release create') process.exit(Number(process.env.STUB_GH_CREATE_EXIT ?? 0));
 }
@@ -265,17 +267,57 @@ describe('ci-release with a tag at HEAD', () => {
     expect(log.filter((l) => l === 'npm run package')).toHaveLength(1);
     expect(log.filter((l) => l.startsWith('gh release create '))).toHaveLength(1);
     expect(log.filter((l) => l.startsWith('gh release create scrum-control-v1.1.0 '))).toHaveLength(1);
-    // What the app's self-update reads (installer, blockmap, latest.yml) travels with the
-    // release, plus the sums, and the release is marked latest - where electron-updater looks.
+    // What the app's self-update reads on Windows (installer, blockmap, latest.yml) travels
+    // with the release, plus the sums. It is a draft and nobody's latest: the macOS job adds
+    // latest-mac.yml and publishes it, so no app is offered a release that lacks its files.
     const create = log.find((l) => l.startsWith('gh release create ')) ?? '';
     expect(create).toContain('ScrumControl-Setup-1.1.0.exe');
     expect(create).toContain('ScrumControl-Setup-1.1.0.exe.blockmap');
     expect(create).toContain('latest.yml');
     expect(create).toContain('SHA256SUMS.txt');
-    expect(create).toContain('--latest');
+    expect(create).toContain('--draft');
+    expect(create).not.toContain('--latest');
     expect(create).toContain('Scrum Control 1.1.0');
+    // The tag of the draft is left for the workflow, which hands it to the macOS job.
+    expect(readFileSync(path.join(fx.clone, APP, 'release', 'draft-tag.txt'), 'utf8')).toBe('scrum-control-v1.1.0\n');
+    expect(log.filter((l) => l.startsWith('gh release delete'))).toEqual([]);
     expect(fx.git('rev-parse', 'HEAD')).toBe(head);
     expect(fx.git('ls-remote', '--tags', 'origin')).toBe(originTags);
+  });
+
+  it('a draft that was never published is thrown away and made again', async () => {
+    const fx = await makeFixture();
+    tagRelease(fx);
+    const head = fx.git('rev-parse', 'HEAD');
+
+    const { code, output } = fx.run([], { STUB_GH_VIEW_EXIT: '0', STUB_GH_IS_DRAFT: 'true' });
+
+    expect(code, output).toBe(0);
+    expect(output).toContain('=== recover ===');
+    expect(output).toContain('scrum-control-v1.1.0 is still a draft');
+    const log = fx.log();
+    // Only the draft goes: the git tag stays.
+    expect(log.filter((l) => l.startsWith('gh release delete'))).toEqual(['gh release delete scrum-control-v1.1.0 --yes']);
+    const create = log.findIndex((l) => l.startsWith('gh release create scrum-control-v1.1.0 '));
+    expect(create).toBeGreaterThan(log.indexOf('gh release delete scrum-control-v1.1.0 --yes'));
+    expect(log[create]).toContain('--draft');
+    expect(log.filter((l) => l.startsWith('npm test'))).toEqual([]);
+    expect(log.filter((l) => l === 'npm run package')).toHaveLength(1);
+    expect(readFileSync(path.join(fx.clone, APP, 'release', 'draft-tag.txt'), 'utf8')).toBe('scrum-control-v1.1.0\n');
+    expect(fx.git('rev-parse', 'HEAD')).toBe(head);
+    expect(fx.git('tag', '--list', 'scrum-control-v1.1.0').trim()).toBe('scrum-control-v1.1.0');
+  });
+
+  it('a dry run deletes no draft and leaves no tag for the macOS job', async () => {
+    const fx = await makeFixture();
+    tagRelease(fx);
+
+    const { code, output } = fx.run(['-DryRun'], { STUB_GH_VIEW_EXIT: '0', STUB_GH_IS_DRAFT: 'true' });
+
+    expect(code, output).toBe(0);
+    expect(output).toContain('[dry-run] gh release delete scrum-control-v1.1.0 --yes');
+    expect(fx.log().filter((l) => l.startsWith('gh release delete') || l.startsWith('gh release create'))).toEqual([]);
+    expect(existsSync(path.join(fx.clone, APP, 'release', 'draft-tag.txt'))).toBe(false);
   });
 
   it("recovery in a dry run names the path and prints the version's notes heading", async () => {
@@ -302,7 +344,67 @@ describe('ci-release with a tag at HEAD', () => {
     const log = fx.log();
     expect(log).toContain('gh release view scrum-control-v1.1.0');
     expect(log.filter((l) => l.startsWith('npm'))).toEqual([]);
-    expect(log.filter((l) => l.startsWith('gh release create'))).toEqual([]);
+    expect(log.filter((l) => l.startsWith('gh release create') || l.startsWith('gh release delete'))).toEqual([]);
+    expect(existsSync(path.join(fx.clone, APP, 'release', 'draft-tag.txt'))).toBe(false);
+  });
+});
+
+describe('the macOS half of a release', () => {
+  const workflow = readFileSync(path.join(gitRootDir, '.github/workflows/scrum-control-release.yml'), 'utf8');
+  const mac = readFileSync(path.join(repoRoot, 'scripts/ci-release-mac.ps1'), 'utf8');
+
+  it('runs only for a draft the Windows job created, on a checkout of its tag', () => {
+    expect(workflow).toMatch(/tag: \$\{\{ steps\.draft\.outputs\.tag \}\}/);
+    const job = workflow.slice(workflow.indexOf('\n  release-mac:'));
+    expect(job).toMatch(/needs: release\r?\n/);
+    expect(job).toMatch(/if: needs\.release\.outputs\.tag != ''/);
+    expect(job).toMatch(/runs-on: macos-latest/);
+    expect(job).toMatch(/ref: \$\{\{ needs\.release\.outputs\.tag \}\}/);
+    // The tag reaches the script through the environment, never as workflow text in a command.
+    expect(job).toMatch(/RELEASE_TAG: \$\{\{ needs\.release\.outputs\.tag \}\}/);
+    expect(job).toMatch(/ci-release-mac\.ps1 -Tag \$env:RELEASE_TAG/);
+    expect(job.match(/\$\{\{ needs\.release\.outputs\.tag \}\}/g) ?? []).toHaveLength(2);
+  });
+
+  it('shares the release lock with the plugin releases', () => {
+    const plugins = readFileSync(path.join(gitRootDir, '.github/workflows/release.yml'), 'utf8');
+    const group = /concurrency:\r?\n\s+group: (.+?)\r?\n\s+cancel-in-progress: false/;
+    expect(group.exec(workflow)?.[1]).toBe('release-${{ github.ref }}');
+    expect(group.exec(plugins)?.[1]).toBe('release-${{ github.ref }}');
+  });
+
+  it('publishes last: after the Windows files were seen, the Mac files were checked and everything is uploaded', () => {
+    const order = [
+      "throw \"the release $Tag lacks",
+      '& npm run package:mac',
+      "throw \"latest-mac.yml does not name version $version\"",
+      '& codesign --verify --deep --strict $app',
+      "Invoke-Gh (@('release', 'upload', $Tag) + $files + @('--clobber'))",
+      "Invoke-Gh @('release', 'edit', $Tag, '--draft=false', '--latest')",
+    ].map((needle) => mac.indexOf(needle));
+    expect(order.every((at) => at > -1), order.join(',')).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Exactly one place makes a release public, and it is the last call that changes it.
+    expect(mac.match(/--draft=false/g) ?? []).toHaveLength(1);
+    expect(mac.slice(order[5]).match(/Invoke-Gh /g) ?? []).toHaveLength(1);
+    // The version of the checkout has to be the tag's before anything is built.
+    expect(mac.indexOf("check out $Tag before building its macOS files")).toBeLessThan(order[1]!);
+  });
+
+  it('builds both processors and both packages in one run, with names the updater can tell apart', () => {
+    const builder = readFileSync(path.join(repoRoot, 'electron-builder.yml'), 'utf8');
+    expect(builder).toMatch(/artifactName: ScrumControl-\$\{version\}-\$\{arch\}-mac\.\$\{ext\}/);
+    expect(builder).toMatch(/identity: "-"/);
+    expect(builder).toMatch(/hardenedRuntime: false/);
+    const macSection = builder.slice(builder.indexOf('\nmac:'), builder.indexOf('\ndmg:'));
+    expect(macSection.match(/- arm64/g) ?? []).toHaveLength(2);
+    expect(macSection.match(/- x64/g) ?? []).toHaveLength(2);
+    expect(macSection).toMatch(/target: dmg/);
+    expect(macSection).toMatch(/target: zip/);
+    expect(mac).toContain('"ScrumControl-$version-$arch-mac.$ext"');
+    expect(JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).scripts['package:mac']).toBe(
+      'npm run build && electron-builder --mac --publish never',
+    );
   });
 });
 

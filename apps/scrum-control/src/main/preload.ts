@@ -9,6 +9,9 @@ import {
   type ActivityReport,
   type AppSettings,
   type CardActionResult,
+  type CleanupPlan,
+  type CleanupResult,
+  type DoneStoryView,
   type HostRootInfo,
   type InboxLater,
   type ModelWindowStatus,
@@ -18,6 +21,7 @@ import {
   type RendererApi,
   type RepoState,
   type ShortcutStatus,
+  type StoryPageView,
   type UpdateStatus,
   type WindowState,
 } from '../shared/ipc.ts';
@@ -38,6 +42,13 @@ const api: RendererApi = {
   focusProject: (key) => ipcRenderer.invoke(IPC.focusProject, key),
   openInVsCode: (key) => ipcRenderer.invoke(IPC.openInVsCode, key) as Promise<ProjectActionResult>,
   openProjectFolder: (key) => ipcRenderer.invoke(IPC.openProjectFolder, key) as Promise<ProjectActionResult>,
+  getStory: (key, storyId) => ipcRenderer.invoke(IPC.getStory, key, storyId) as Promise<StoryPageView | null>,
+  getDoneStories: (key) => ipcRenderer.invoke(IPC.getDoneStories, key) as Promise<DoneStoryView[]>,
+  openStoryFile: (key, storyId) => ipcRenderer.invoke(IPC.openStoryFile, key, storyId) as Promise<ProjectActionResult>,
+  openPrototype: (key, storyId, prototypeId, pageIndex) =>
+    ipcRenderer.invoke(IPC.openPrototype, key, storyId, prototypeId, pageIndex) as Promise<ProjectActionResult>,
+  getCleanupPlan: (key) => ipcRenderer.invoke(IPC.getCleanupPlan, key) as Promise<CleanupPlan | null>,
+  cleanUpProject: (key, request) => ipcRenderer.invoke(IPC.cleanUpProject, key, request) as Promise<CleanupResult>,
   getFavourites: () => ipcRenderer.invoke(IPC.getFavourites) as Promise<string[]>,
   setFavourite: (key, isFavourite) => ipcRenderer.invoke(IPC.setFavourite, key, isFavourite) as Promise<string[]>,
   getActivity: () => ipcRenderer.invoke(IPC.getActivity) as Promise<ActivityReport>,
@@ -89,6 +100,7 @@ const api: RendererApi = {
     subscribe(IPC.updateStatusChanged, listener as (payload: never) => void),
   onWindowStateChanged: (listener) => subscribe(IPC.windowStateChanged, listener as (payload: never) => void),
   onNavigate: (listener) => subscribe(IPC.navigate, listener as (payload: never) => void),
+  onPrototypeRefused: (listener) => subscribe(IPC.prototypeRefused, listener as (payload: never) => void),
 };
 
 contextBridge.exposeInMainWorld('claudeControl', api);

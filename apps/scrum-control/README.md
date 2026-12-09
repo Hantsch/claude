@@ -1,8 +1,8 @@
 # Scrum Control
 
-A Windows desktop app - a window in the taskbar - that is the control for your projects: **what
-runs right now, what needs me, and where does every project of my development folders stand.** Its
-**Inbox** is where you answer what a project asks of you.
+A desktop app for Windows and macOS - a window in the taskbar, or in the Dock - that is the
+control for your projects: **what runs right now, what needs me, and where does every project of
+my development folders stand.** Its **Inbox** is where you answer what a project asks of you.
 
 It shows the [ai-scrum](../../plugins/ai-scrum/) state of each project - roadmap, stories, the
 sprint each story is in, release verdict - next to the Claude Code sessions working in it. It is a
@@ -32,12 +32,14 @@ fork of [claude-control](https://github.com/Hantsch/claude-control) and runs sid
 | find the project I worked on last | **Projects** → Sort: *Last worked on* |
 | keep the projects I care about together | **Projects** → the star on a tile, then the *Favourites* filter |
 | see a project's next sprints, roadmap, stories and which sprint each story is in | **Projects** → the project |
+| read a story - criteria, deliverables, plan - and click through its design prototype | **Projects** → the project → the story |
+| see what a project's ai-scrum files weigh, and tidy up | **Projects** → the project → *Storage* → **Clean up...** |
 | see how much I worked on which project, and when | **Statistics** |
 | start working on a project | **Open in VS Code** (on the project's tile or page) |
 | answer what a project asks | **Inbox** |
 | tell the app where my projects live | **Settings** → *Project folders* |
 
-Windows toasts tell you when a session finishes or is blocked on a permission, and when a sprint
+Notifications (Windows toasts) tell you when a session finishes or is blocked on a permission, and when a sprint
 starts, stalls, blocks, reaches review or gets a release verdict - each toggle is in Settings, and
 the master switch under Settings → *Notifications* turns every toast off.
 
@@ -45,7 +47,13 @@ Claude Code in **WSL** is supported: running distros are detected, their session
 badge, and a WSL session in `/mnt/c/dev/X` and a Windows session in `c:\dev\X` are the same
 project. Stopped distros are never touched, so nothing is booted by looking.
 
+On a **Mac** the app sees the Claude Code sessions of that Mac - in VS Code, in a terminal, and
+those the Claude desktop app runs - through the same files. [What differs there](#macos) is
+short.
+
 ## Install
+
+### Windows
 
 1. Download `ScrumControl-Setup-<version>.exe` from the
    [latest release](https://github.com/Hantsch/claude/releases/latest) of this repository (tagged
@@ -66,6 +74,34 @@ another directory in Settings). The app bundles its own runtime; you do not need
 Settings live in `%APPDATA%\scrum-control\settings.json`. Uninstall from *Settings → Apps*; that
 also removes the autostart entry and leaves your settings in place.
 
+### macOS
+
+1. Download the disk image for your Mac from the
+   [latest release](https://github.com/Hantsch/claude/releases/latest):
+   `ScrumControl-<version>-arm64-mac.dmg` for Apple silicon (M1 and later),
+   `ScrumControl-<version>-x64-mac.dmg` for an Intel Mac.
+2. Open it and drag **Scrum Control** into **Applications**. Start it from there - not from the
+   disk image and not from Downloads: only there can it update itself.
+3. The app is **not notarized** (no Apple developer account stands behind it), so macOS refuses
+   the first start. Open *System Settings → Privacy & Security*, find the line about Scrum
+   Control and choose **Open Anyway**. Or, in Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Scrum Control.app"
+   ```
+
+**Requirements:** macOS 12 or later and Claude Code with its state in `~/.claude`. Settings live
+in `~/Library/Application Support/scrum-control/settings.json`. To uninstall, move the app to the
+Trash.
+
+| | On Windows | On a Mac |
+| --- | --- | --- |
+| what needs you | a count on the taskbar icon, which flashes | a badge on the Dock icon, which bounces once |
+| shortcuts in the window | `Ctrl+1` … `Ctrl+5`, `Ctrl+F` | `Cmd+1` … `Cmd+5`, `Cmd+F` |
+| **Jump** to a session | raises the window the session runs in | brings the app forward that hosts it: VS Code with the project's window, a terminal or the Claude app as a whole |
+| notifications | toasts with buttons | plain notifications; a click opens the project |
+| WSL | supported | - |
+
 ### Updates
 
 On by default: once a day the app checks this repository's latest release, downloads the new
@@ -79,6 +115,19 @@ turn it off, switch off *Keep Scrum Control up to date* under Settings → Updat
 | you want it now | Settings → Updates → *Install and restart*, or the update pill at the foot of the rail |
 
 A failed check or download changes nothing; Settings → *About and diagnostics* shows why.
+
+**On a Mac** the same happens without an installer: the new version is downloaded, verified and
+unpacked, and takes the place of the old one when Scrum Control quits - "Install and restart"
+starts it again, an ordinary quit leaves it closed. Three things to know:
+
+- It only works for an app in Applications (or another folder you may change - without
+  administrator rights that is the Applications folder in your home folder). Started from the
+  disk image or from Downloads, Settings → Updates says to move it first.
+- If macOS does not let Scrum Control replace itself, the old version stays and the next start
+  says so. Allow it under *System Settings → Privacy & Security → App Management*, or install the
+  new disk image by hand.
+- After an update macOS may ask again for what you had allowed before (a folder under Documents
+  or Desktop, notifications): without an Apple signature every version is a new app to it.
 
 ## Inbox
 
@@ -98,7 +147,8 @@ hold work first, and shows the selected one in full: context, the options or the
 
 An answer is written into the card's own file: `status: answered` and your choice under
 `## Answer`. The next `/refine`, `/build`, `/sprint` or `/roadmap check` in that project reads it
-and closes the card. That file is the only thing Scrum Control ever writes into a project.
+and closes the card. Besides the cleanup you start yourself (see Projects), that file is the only
+thing Scrum Control ever changes in a project.
 
 ## Projects
 
@@ -124,6 +174,60 @@ sprints, the roadmap, the open stories with the sprint each one is in (or "unass
 live sessions. The page's head stays in place while you scroll. **Open in VS Code** brings the
 project's window forward, or starts VS Code on its folder. Without a Visual Studio Code
 installation it falls back to the `vscode://` link.
+
+### A story
+
+A click on a story - in the stories table, in a sprint, or among the finished ones ("+ N done"
+unfolds them, with a search) - opens it under the project's head, laid out instead of as text:
+
+| Part | What it shows |
+| --- | --- |
+| head | id, title, status, kind, the sprint it is in, change type; a finished story's result; criteria and deliverables done of total |
+| waiting on you | the open cards that name this story - a click goes to the Inbox |
+| sections | acceptance criteria as a checklist with the tests that prove each; deliverables; plan; questions; decisions; whatever else the story holds |
+| design prototypes | the prototypes linked to the story, to click through |
+
+`Esc` goes back to where the project page was.
+
+### Design prototypes
+
+A prototype is a folder of static pages in the project's prototypes folder - `docs/prototypes`,
+or what `prototypes-path` in the ai-scrum profile says. It shows up at a story when one names the
+other:
+
+| Link it … | Like this |
+| --- | --- |
+| in the story's frontmatter | `prototypes: settings, checkout-flow` |
+| in the story's text | a path into the prototypes folder |
+| in the prototype's `README.md` | `stories: 042, 051` |
+
+On the story's page the prototype is live: its pages as tabs, links and scripts working, a larger
+view, and **Open outside** for the browser. It is shown **offline** and apart from the app: a
+page gets its own files and nothing from the network, and a link that leaves the prototype is
+not followed (a note says where it went). `/refine` reads a story's prototypes too - see
+ai-scrum's README.
+
+### Storage and cleanup
+
+ai-scrum keeps every finished story, sprint, card and prototype. The **Storage** section of a
+project's page shows what that weighs, per kind, and each tile carries the total.
+
+**Clean up...** is the only way anything goes, and it is yours to start:
+
+1. Tick what to remove - finished stories, what finished sprints left beside their `sprint.md`,
+   closed cards, prototypes of finished stories - and how old it has to be.
+2. The dialog lists what would go and how much that frees.
+3. Confirm. The files move to the Recycle Bin (the Trash on a Mac).
+
+| What stays | Why |
+| --- | --- |
+| `done/INDEX.md`, every `sprint.md`, open stories, open cards | counts, numbering and the roadmap read them |
+| the newest finished sprint, whole | `/roadmap check` reads its review |
+| the full text of what you removed | it is in the project's git history once you commit the removal - the app commits nothing |
+
+Nothing is cleaned up while a sprint or a release check runs, or on a network or WSL path (there
+is no bin there). Keep the stories of a release that is not out yet: the release check reads
+them.
 
 ## Statistics
 
@@ -157,7 +261,7 @@ anywhere.
 | Section | What is in it |
 | --- | --- |
 | Updates | status, the update switch, check now, install and restart |
-| General | start with Windows (minimized), the global shortcut |
+| General | start with Windows (minimized) - on a Mac: at login -, the global shortcut |
 | Project folders | your development folders and the suggestions |
 | Notifications | the master switch (every toast), session toasts, the seven sprint events |
 | Sessions | what the Active view hides |
@@ -170,6 +274,9 @@ anywhere.
   ai-scrum command or git command - it never writes into Claude Code's data, and into a project
   only the answer of a card (see Inbox): no code, no story, no commit. The only program it starts
   is VS Code, on a project folder
+- Remove anything by itself: finished work goes to the bin only when you start **Clean up...**
+  and confirm what it lists (see Projects)
+- Let a design prototype reach the network or the app: it is shown offline, in a frame of its own
 - Show the cards of a project that is in none of your development folders and not open
 - Expose anything over the network - no listening socket, no HTTP server, no telemetry. One
   request goes out by default: the daily update check against GitHub, which you can turn off under
@@ -184,6 +291,19 @@ anywhere.
 The toast buttons (Jump, Mute this session) relaunch the EXE path recorded in the Windows protocol
 registry when the app last registered it. Moving or deleting that EXE breaks the buttons until the
 app is started once from its new location. Settings → *About and diagnostics* shows the registered path.
+
+**macOS** is new and was built without a Mac at hand - the automated build and the tests of its
+update are what stand behind it so far. Known from the design:
+
+- **Jump** brings an app forward, not a tab: one terminal tab, or one session inside the Claude
+  desktop app, cannot be addressed from outside. macOS would allow more only with the
+  Accessibility permission, which the app does not ask for.
+- A session of the **Claude desktop app** appears when the Claude app records it in Claude
+  Code's own files under `~/.claude`, like every other session. What it keeps elsewhere, Scrum
+  Control does not read.
+- **Start at login** is a login item; macOS may list an app without an Apple signature there
+  and still not start it.
+- The self-update replaces the app after it has quit. If macOS refuses that, see Updates above.
 
 ## Contributing
 

@@ -10,6 +10,7 @@ import { api } from '../../api.ts';
 import { useAppData } from '../../data.tsx';
 import { cardSources, inboxCounts, inboxItems, inboxLists } from '../../lib/inboxModel.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
+import { APP_MODIFIER } from '../../lib/platform.ts';
 
 /** The mark: the sprint cycle around three board columns, the last one green. */
 export function BrandMark({ size = 30 }: { size?: number }): React.JSX.Element {
@@ -65,7 +66,7 @@ export function Rail(): React.JSX.Element {
       type="button"
       className={`rail-item${view === entry.view ? ' current' : ''}`}
       aria-current={view === entry.view ? 'page' : undefined}
-      title={`${entry.label} (Ctrl+${entry.key})`}
+      title={`${entry.label} (${APP_MODIFIER}+${entry.key})`}
       onClick={() => navigate({ tab: entry.view })}
     >
       <Icon name={entry.icon} size={20} />

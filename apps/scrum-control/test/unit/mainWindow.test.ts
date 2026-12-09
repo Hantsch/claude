@@ -126,12 +126,15 @@ vi.mock('../../src/main/windowState.ts', async (importOriginal) => ({
 const { WindowManager } = await import('../../src/main/windows.ts');
 const { registerIpc } = await import('../../src/main/ipc.ts');
 
-function manager() {
+function manager(extra: Partial<ConstructorParameters<typeof WindowManager>[0]> = {}) {
   return new WindowManager({
     rendererDir: 'renderer',
     devServerUrl: 'http://localhost:5173',
     preload: 'preload.cjs',
     userDataDir: 'userdata',
+    // The suite describes the Windows window whatever machine runs it; macOS has its own tests.
+    platform: 'win32',
+    ...extra,
   });
 }
 
@@ -196,7 +199,7 @@ describe('navigation', () => {
     const w = h.windows[0];
     expect(navigates(w)).toEqual([]);
     w.emit('ready-to-show');
-    expect(navigates(w)).toEqual([['cc:navigate', { tab: 'inbox', projectKey: 'c:/p', cardKey: 'c:/p#A001' }]]);
+    expect(navigates(w)).toEqual([['cc:navigate', { tab: 'inbox', projectKey: 'c:/p', cardKey: 'c:/p#A001', storyId: null }]]);
 
     h.windows.length = 0;
     manager().openMain();
@@ -214,7 +217,7 @@ describe('navigation', () => {
     expect(w.restore).toHaveBeenCalled();
     expect(w.show).toHaveBeenCalled();
     expect(w.focus).toHaveBeenCalled();
-    expect(navigates(w)).toEqual([['cc:navigate', { tab: 'settings', projectKey: null, cardKey: null }]]);
+    expect(navigates(w)).toEqual([['cc:navigate', { tab: 'settings', projectKey: null, cardKey: null, storyId: null }]]);
 
     w.sent.length = 0;
     m.openMain();
@@ -317,5 +320,38 @@ describe('the shortcut and the taskbar', () => {
     m.openMain();
     m.setOverlay(null, '');
     expect(h.windows[0].setOverlayIcon).toHaveBeenCalledWith(null, '');
+  });
+
+  it('macOS: keeps the traffic lights, counts on the dock icon and bounces it once', () => {
+    const dock = { setBadge: vi.fn(), bounce: vi.fn(() => 1) };
+    const m = manager({ platform: 'darwin', dock });
+    m.openMain();
+    const w = h.windows[0];
+    expect(w.options).toMatchObject({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 11 }, show: false });
+    expect(w.options.frame).toBeUndefined();
+
+    // `setOverlayIcon` exists on Windows only: nothing may call it here.
+    m.setOverlay(null, '3 need you', '3');
+    m.setOverlay(null, '');
+    expect(dock.setBadge.mock.calls).toEqual([['3'], ['']]);
+    expect(w.setOverlayIcon).not.toHaveBeenCalled();
+    w.emit('ready-to-show');
+    expect(w.setOverlayIcon).not.toHaveBeenCalled();
+
+    m.flash();
+    expect(dock.bounce).toHaveBeenCalledWith('informational');
+    expect(w.flashFrame).not.toHaveBeenCalled();
+    w.focused = true;
+    m.flash();
+    expect(dock.bounce).toHaveBeenCalledTimes(1);
+  });
+
+  it('macOS without a dock (a helper process, a test run) does nothing instead of failing', () => {
+    const m = manager({ platform: 'darwin', dock: null });
+    m.openMain();
+    expect(() => {
+      m.setOverlay(null, '', '2');
+      m.flash();
+    }).not.toThrow();
   });
 });

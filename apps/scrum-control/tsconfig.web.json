@@ -30,6 +30,7 @@
     "src/core/scrum/types.ts",
     "src/core/projects/types.ts",
     "src/core/repository/types.ts",
+    "src/core/repository/cleanupSelect.ts",
     "src/core/activity/types.ts"
   ]
 }

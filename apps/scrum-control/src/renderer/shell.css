@@ -3,8 +3,11 @@
    them opts out. The rail is dark in both colour schemes. */
 
 .app {
+  /* The frame's measures, for what lays itself over the view area (a prototype shown large). */
+  --rail-w: 216px;
+  --titlebar-h: 36px;
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
   height: 100%;
   background: var(--bg);
 }
@@ -264,6 +267,16 @@ button.rail-update.ready:hover:not(:disabled) {
 .titlebar-drag {
   flex: 1;
   align-self: stretch;
+}
+
+/* macOS: the system's window buttons sit at the top left, over the rail, so its content starts
+   below them; the title bar has no buttons of its own and keeps a margin at the right. */
+.app.mac .rail {
+  padding-top: 40px;
+}
+
+.app.mac .titlebar {
+  padding-right: var(--sp-2);
 }
 
 .titlebar button {

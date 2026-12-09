@@ -25,7 +25,6 @@ import {
   inboxItems,
   inboxLists,
   inboxProjects,
-  inlineParts,
   isFiltered,
   keyAction,
   nextSelection,
@@ -35,6 +34,7 @@ import {
   type InboxViewId,
 } from '../lib/inboxModel.ts';
 import { Icon } from './ui/Icon.tsx';
+import { Inline } from './ui/Inline.tsx';
 import { ViewHeader } from './ui/ViewHeader.tsx';
 import '../inbox.css';
 
@@ -74,28 +74,6 @@ let rememberedFilter: InboxFilter = NO_FILTER;
  * card again - the ones the rail's count is about.
  */
 let projectFromLink = false;
-
-function Inline({ text, onCopy }: { text: string; onCopy?: (code: string) => void }): React.JSX.Element {
-  return (
-    <>
-      {inlineParts(text).map((part, index) =>
-        part.type === 'code' ? (
-          onCopy ? (
-            <code key={index} className="cmd" title="Click to copy" onClick={(event) => { event.stopPropagation(); onCopy(part.text); }}>
-              {part.text}
-            </code>
-          ) : (
-            <code key={index}>{part.text}</code>
-          )
-        ) : part.type === 'bold' ? (
-          <b key={index}>{part.text}</b>
-        ) : (
-          <span key={index}>{part.text}</span>
-        ),
-      )}
-    </>
-  );
-}
 
 function KindChip({ item }: { item: InboxItem }): React.JSX.Element {
   return <span className={`ib-kind ${item.card.kind}`}>{item.card.kind.toUpperCase()}</span>;

@@ -68,6 +68,7 @@ function repoProject(name: string, over: Partial<RepoProject> = {}): RepoProject
     branch: 'main',
     hasScrum: false,
     scrum: null,
+    storage: null,
     error: null,
     ...over,
   };

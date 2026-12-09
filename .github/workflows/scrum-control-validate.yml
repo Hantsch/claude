@@ -25,7 +25,8 @@ jobs:
   validate:
     name: Typecheck, tests, release notes
     # windows-latest, not ubuntu: the test suite covers Windows-specific behaviour (registry
-    # paths, PID liveness, tray tile rendering) and this is the only OS the app ships on.
+    # paths, PID liveness, tray tile rendering) and is written against Windows paths. The Mac
+    # build has the job below.
     runs-on: windows-latest
     defaults:
       run:
@@ -67,3 +68,56 @@ jobs:
         run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+  # The Mac half of the release lane cannot be tried on Windows. This job proves that the app
+  # still builds and packs for macOS, for both architectures, with the ad-hoc signature it ships
+  # with - before main promises a release whose macOS job has to do the same. It packs the
+  # unpacked apps only (no dmg, no zip, nothing uploaded). Of the test suite it runs the three
+  # files about the Mac-only code; the rest is written against Windows paths and runs above.
+  package-mac:
+    name: macOS package (unpacked, ad-hoc signed)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/scrum-control
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/scrum-control/.node-version
+          cache: npm
+          cache-dependency-path: apps/scrum-control/package-lock.json
+
+      - run: npm ci
+
+      # The one place these mean more than on Windows: the script that swaps the app for its
+      # update (src/core/updates/macInstall.ts) is run against throwaway folders under the
+      # system's own /bin/sh, which the Windows job has to skip.
+      - name: Mac-specific tests
+        run: node scripts/vitest.mjs run test/unit/macInstall.test.ts test/unit/macUpdater.test.ts test/unit/macFocus.test.ts
+
+      # Typecheck and the electron-vite build, exactly what `npm run package:mac` starts with.
+      - name: Build
+        run: npm run build
+
+      - name: Package
+        run: npx electron-builder --mac --dir --arm64 --x64 --publish never
+        env:
+          # electron-builder signs nothing in a pull-request build unless told to. The signature
+          # is ad-hoc: no certificate and no secret is involved, so there is nothing here that a
+          # pull request from a fork could get at.
+          CSC_FOR_PULL_REQUEST: 'true'
+
+      # An app without a valid signature does not start on Apple silicon ("is damaged"), and
+      # electron-builder only warns when it skips signing - so this is checked, for both apps.
+      - name: Check the signatures
+        run: |
+          count=0
+          for app in release/mac*/*.app; do
+            codesign --verify --deep --strict "$app"
+            codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Identifier=|Signature=|flags=' || true
+            count=$((count + 1))
+          done
+          echo "$count app(s) carry a valid signature"
+          test "$count" -eq 2

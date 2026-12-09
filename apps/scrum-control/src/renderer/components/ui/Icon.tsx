@@ -30,7 +30,8 @@ export type IconName =
   | 'maximize'
   | 'restore'
   | 'close'
-  | 'download';
+  | 'download'
+  | 'trash';
 
 const PATHS: Record<IconName, string> = {
   inbox:
@@ -61,6 +62,7 @@ const PATHS: Record<IconName, string> = {
   restore: 'M6.5 5V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H11M4.5 5.5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
   close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
   download: 'M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10',
+  trash: 'M2.5 4.5h11M6 4.5V3a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v1.5M4 4.5l.6 8.1a1 1 0 0 0 1 .9h4.8a1 1 0 0 0 1-.9l.6-8.1M6.7 7v4M9.3 7v4',
 };
 
 export function Icon({

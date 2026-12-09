@@ -1,11 +1,13 @@
 /**
  * The slim title bar of the frameless window: a drag region with a refresh button and the three
- * window buttons on the right. Double-click on the drag region maximizes (native).
+ * window buttons on the right. Double-click on the drag region maximizes (native). On macOS the
+ * system draws its own buttons at the left, so the three are left out.
  */
 
 import { useState } from 'react';
 import { api } from '../../api.ts';
 import { useAppData } from '../../data.tsx';
+import { isMac } from '../../lib/platform.ts';
 import { Icon } from '../ui/Icon.tsx';
 
 export function TitleBar(): React.JSX.Element {
@@ -30,6 +32,7 @@ export function TitleBar(): React.JSX.Element {
       >
         <Icon name="refresh" />
       </button>
+      {!isMac && (
       <div className="winbtns">
         <button type="button" className="winbtn" title="Minimize" aria-label="Minimize" onClick={() => void api.windowMinimize()}>
           <Icon name="minimize" size={12} strokeWidth={1.4} />
@@ -47,6 +50,7 @@ export function TitleBar(): React.JSX.Element {
           <Icon name="close" size={12} strokeWidth={1.4} />
         </button>
       </div>
+      )}
     </header>
   );
 }

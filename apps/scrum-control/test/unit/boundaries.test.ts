@@ -16,6 +16,13 @@
  * `electron-updater`, which only `main/updater.ts` may import, under a rule of its own below.
  * The one program the app starts is VS Code, on a project folder, from `main/vscode.ts` only,
  * without a shell, under a rule of its own below. A project is named by its key, never by a path.
+ * On macOS the self-update installs itself (CONCEPT §9): `main/macInstall.ts` unpacks the
+ * verified download with `ditto` and starts the one fixed script that swaps the app's own bundle
+ * after it has quit, under a rule of its own below. It never touches a project.
+ * The cleanup (CONCEPT §14) is the second and last thing the app changes in a project: on the
+ * owner's request it moves history to the bin, from `main/cleanup.ts` only, under a rule of its
+ * own below. The prototype viewer (CONCEPT §13) reads a project's prototype pages for a sandboxed
+ * frame; its rule below pins that it can read nothing else and reach no network.
  */
 
 import { readFile, readdir } from 'node:fs/promises';
@@ -69,8 +76,14 @@ const CARDS = join('main', 'cards.ts');
 const FS_WRITE =
   /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|rm|rmSync|rmdir|unlink|unlinkSync|rename|renameSync|utimes|truncate|copyFile|copyFileSync|cp|chmod|chown|symlink|link)\s*\(/;
 
-/** The only file in `src/main` that starts a program: VS Code, on a project folder. */
+/** The only file that removes anything in a project: history, into the bin (CONCEPT §14). */
+const CLEANUP = join('main', 'cleanup.ts');
+
+/** The only file in `src/main` that starts a program for the owner: VS Code, on a project folder. */
 const VSCODE = join('main', 'vscode.ts');
+
+/** macOS: the only file that replaces the app with its update (CONCEPT §9). */
+const MAC_INSTALL = join('main', 'macInstall.ts');
 
 /** The only file that may import `electron-updater` — the self-update's network exception. */
 const UPDATER = join('main', 'updater.ts');
@@ -203,6 +216,88 @@ describe('architecture boundaries', () => {
     expect(body).not.toMatch(/claudeDir|claudeHome|claudeRoot|\.claude\b/i);
   });
 
+  it('main/cleanup.ts alone removes project files: history only, inside the project, into the bin (CONCEPT §14)', async () => {
+    // 1. Nothing else can put a file into the bin.
+    const users: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      if (/\btrashItem\b/.test(await code(file))) users.push(relative(SRC, file));
+    }
+    expect(users).toEqual([CLEANUP]);
+
+    const body = await code(join(SRC, CLEANUP));
+    // 2. One call site, and no fs verb at all: the app itself unlinks, writes and moves nothing.
+    expect(body.match(/\btrashItem\s*\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/\(file\) => shell\.trashItem\(file\)/);
+    expect(body).not.toMatch(FS_WRITE);
+    expect(importsAny('node:fs|node:fs/promises|fs|fs/promises|node:child_process|child_process').test(body)).toBe(false);
+
+    // 3. A blocker ends the call before anything is chosen, and what is chosen comes from the
+    //    read made for this call: the parser's list of history, never a list from the renderer.
+    expect(body).toMatch(/const blocked = blockerOf\(read, context\);\s*if \(blocked !== null\) return/);
+    expect(body).toMatch(/const chosen = selectCleanup\(read\.history, request, context\.now\);/);
+    expect(body.indexOf('blockerOf(read, context);')).toBeLessThan(body.indexOf('selectCleanup(read.history'));
+
+    // 4. Every path is resolved inside the project root, and an item with one refused path goes
+    //    not at all.
+    expect(body).toMatch(/item\.paths\.map\(\(path\) => insideProject\(context\.projectPath, path\)\)/);
+    expect(body).toMatch(/if \(files\.some\(\(file\) => file === null\)\) \{\s*failed\.push\(item\.id\);\s*continue;/);
+    // There is no bin on a network or WSL path, so nothing is removed there.
+    expect(body).toMatch(/binBlocker\(context\.projectPath\) \?\?/);
+
+    // 5. No network, no Claude Code location.
+    expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
+    expect(INLINE_FETCH.test(body)).toBe(false);
+    expect(body).not.toMatch(/claudeDir|claudeHome|claudeRoot|\.claude\b/i);
+
+    // 6. The handler checks the request and reads the project again right before it removes.
+    const ipc = await code(join(SRC, 'main', 'ipc.ts'));
+    expect(ipc.match(/removeHistory\(/g) ?? []).toHaveLength(1);
+    expect(ipc).toMatch(/const request = toCleanupRequest\(raw\);/);
+    expect(ipc).toMatch(
+      /const read = await deps\.repository\.cleanupRead\(project\.path\);[^;]*;\s*const result = await removeHistory\(read, request, \{ projectPath: project\.path,/,
+    );
+  });
+
+  it('the prototype viewer reads only prototype pages, for a sandboxed frame that stays offline (CONCEPT §13)', async () => {
+    // 1. The scheme is declared and answered in one file, without any privilege that would let a
+    //    page past the app's rules, and from the server that resolves inside the folder.
+    const owners: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      if (/registerSchemesAsPrivileged|protocol\.handle\(/.test(await code(file))) owners.push(relative(SRC, file));
+    }
+    expect(owners).toEqual([join('main', 'prototypes.ts')]);
+    const main = await code(join(SRC, 'main', 'prototypes.ts'));
+    expect(main).toMatch(/privileges: \{ standard: true, secure: true, supportFetchAPI: true \}/);
+    expect(main).not.toMatch(/bypassCSP|corsEnabled|allowServiceWorkers/);
+    expect(main).toMatch(/protocol\.handle\(PROTOTYPE_SCHEME,/);
+    expect(main).toMatch(/server\.serve\(request\.method, request\.url\)/);
+
+    // 2. The server: a file is served only when it resolves inside the token's folder, with the
+    //    policy on every answer; it has no network of its own (the N1 and write rules cover it too).
+    const server = await code(join(SRC, 'core', 'prototypes', 'server.ts'));
+    expect(server).toMatch(/return back === '' \|\| back\.startsWith\('\.\.'\) \|\| isAbsolute\(back\) \? null : full;/);
+    expect(server).toMatch(/'Content-Security-Policy': PROTOTYPE_CSP/);
+    expect(server).toMatch(/if \(method !== 'GET' && method !== 'HEAD'\) return refused\(405\);/);
+    expect(server).not.toMatch(/https?:\/\//);
+
+    // 3. The frame: sandboxed, without the right to navigate the window or open one, and kept on
+    //    the scheme; the window's own policy allows no other frame source.
+    const windows = await code(join(SRC, 'main', 'windows.ts'));
+    expect(windows).toMatch(/confinePrototypeFrames\(window\.webContents\)/);
+    expect(main).toMatch(/if \(!event\.isMainFrame && !event\.url\.startsWith\(`\$\{PROTOTYPE_SCHEME\}:\/\/`\)\) event\.preventDefault\(\);/);
+    const frames: string[] = [];
+    for (const file of await sourceFiles(join(SRC, 'renderer'))) {
+      const body = await code(file);
+      for (const frame of body.match(/<iframe[\s\S]*?\/>/g) ?? []) frames.push(frame);
+      expect(body, relative(SRC, file)).not.toMatch(/<webview|dangerouslySetInnerHTML/);
+    }
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatch(/sandbox="allow-scripts allow-same-origin allow-forms"/);
+    const page = await readFile(join(SRC, 'renderer', 'index.html'), 'utf8');
+    expect(page).toMatch(/default-src 'none';[^"]*frame-src scrum-proto:"/);
+    expect(page.match(/scrum-proto:/g) ?? []).toHaveLength(1);
+  });
+
   it('the renderer names a card by project and id, never by a path', async () => {
     const body = await code(join(SRC, 'main', 'ipc.ts'));
     // Every card handler resolves through `cardOf`/`evidenceOf`, which read our own project lists.
@@ -226,7 +321,18 @@ describe('architecture boundaries', () => {
     expect(body.match(/deps\.repository\.getProject\(/g) ?? []).toHaveLength(1);
 
     // 2. Each handler named by a key starts from it.
-    for (const channel of ['getProjectDetail', 'focusProject', 'openInVsCode', 'openProjectFolder']) {
+    for (const channel of [
+      'getProjectDetail',
+      'focusProject',
+      'openInVsCode',
+      'openProjectFolder',
+      'getStory',
+      'getDoneStories',
+      'openStoryFile',
+      'openPrototype',
+      'getCleanupPlan',
+      'cleanUpProject',
+    ]) {
       expect(body, channel).toMatch(new RegExp(`IPC\\.${channel},[^)]*\\)[^{]*=>\\s*\\{\\s*const project = projectOf\\(key\\)`));
     }
 
@@ -249,10 +355,13 @@ describe('architecture boundaries', () => {
       if (rel.startsWith(`renderer${sep}`)) continue;
       if (processModule.test(await code(file))) spawners.push(rel);
     }
-    // Besides VS Code, only the session focusing in `main/focus/` and the WSL probes of `core/`
-    // run programs; none of them is a way to start VS Code.
+    // Besides VS Code, only the session focusing in `main/focus/`, the WSL probes of `core/` and
+    // the macOS self-update (its own rule below) run programs; none of them is a way to start
+    // VS Code.
     expect(spawners).toContain(VSCODE);
-    expect(spawners.filter((rel) => rel.startsWith(`main${sep}`) && !rel.startsWith(`main${sep}focus${sep}`))).toEqual([VSCODE]);
+    expect(spawners.filter((rel) => rel.startsWith(`main${sep}`) && !rel.startsWith(`main${sep}focus${sep}`)).sort()).toEqual(
+      [MAC_INSTALL, VSCODE].sort(),
+    );
 
     const body = await code(join(SRC, VSCODE));
     expect(body.match(/\bspawn\(/g) ?? []).toHaveLength(1);
@@ -263,6 +372,45 @@ describe('architecture boundaries', () => {
     expect(body).not.toMatch(/\bcmd(\.exe)?\b|powershell/i);
     // The only import from child_process is `spawn`.
     expect(body).toMatch(/import \{ spawn \} from 'node:child_process'/);
+  });
+
+  it('macOS: only main/macInstall.ts replaces the app, with ditto and one fixed script, and writes no file itself', async () => {
+    const body = await code(join(SRC, MAC_INSTALL));
+    // Two programs, by absolute path: the unpacker and the shell that runs the swap.
+    expect(body).toMatch(/const DITTO = '\/usr\/bin\/ditto';/);
+    expect(body).toMatch(/const SH = '\/bin\/sh';/);
+    expect(body.match(/\bexecFile\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/execFile\(DITTO, \['-x', '-k', zip, stage\]/);
+    expect(body.match(/\bspawn\(/g) ?? []).toHaveLength(1);
+    // The script is the constant; every path is an argument after it, never part of its text.
+    expect(body).toMatch(/spawn\(SH, \['-c', SWAP_SCRIPT, 'scrum-control-update', \.\.\.swapArgs\(plan\)\], \{ detached: true, stdio: 'ignore' \}\)/);
+    expect(body).not.toMatch(/(?<![.\w])(exec|execSync|execFileSync|spawnSync|fork)\s*\(/);
+    expect(body).not.toMatch(/shell:\s*true/);
+    // The plan is checked before the shell sees it.
+    expect(body.indexOf('swapPlanProblem(plan)')).toBeGreaterThan(-1);
+    expect(body.indexOf('swapPlanProblem(plan)')).toBeLessThan(body.indexOf('spawn(SH'));
+    // What came out of the zip is checked before it is called an update.
+    expect(body).toMatch(/stagedBundleProblem\(plist, version\)/);
+    // It moves nothing itself: the swap is the script's, after the app has quit.
+    expect(body).not.toMatch(FS_WRITE);
+    // No quarantine flag is removed and nothing is run with more rights.
+    expect(body).not.toMatch(/xattr|sudo|osascript/);
+
+    // The script: fixed text without a single interpolated path, and the update stays where it was unpacked.
+    const core = await readFile(join(SRC, 'core', 'updates', 'macInstall.ts'), 'utf8');
+    const script = /export const SWAP_SCRIPT = `([\s\S]*?)`;/.exec(core)?.[1] ?? '';
+    expect(script).toContain('mv "$bundle" "$old" || fail');
+    expect(script.match(/\$\{[^}]+\}/g) ?? []).toEqual(['${STAGE_PREFIX}']);
+    expect(script).not.toMatch(/xattr|sudo|osascript|curl|eval/);
+
+    // Only the updater installs: nobody else in main can unpack or swap.
+    const users: string[] = [];
+    for (const file of await sourceFiles(join(SRC, 'main'))) {
+      const rel = relative(SRC, file);
+      if (rel === MAC_INSTALL) continue;
+      if (/\b(stageUpdate|startSwap)\b/.test(await code(file))) users.push(rel);
+    }
+    expect(users).toEqual([UPDATER]);
   });
 
   it('only main/updater.ts imports electron-updater, and it never downloads on its own', async () => {
@@ -279,8 +427,18 @@ describe('architecture boundaries', () => {
     // The service decides when a download happens; the library must not start one by itself.
     expect(body).toMatch(/\.autoDownload = false/);
     expect(body).not.toMatch(/\.autoDownload = true/);
-    // Only a packaged Windows build gets an updater: a dev run can request nothing.
-    expect(body).toMatch(/if \(!app\.isPackaged \|\| process\.platform !== 'win32'\) return null;/);
+    expect(body.match(/\.autoDownload = false/g) ?? []).toHaveLength(2);
+    // Only a packaged Windows or macOS build gets an updater: a dev run can request nothing.
+    expect(body).toMatch(/if \(!app\.isPackaged \|\| \(process\.platform !== 'win32' && process\.platform !== 'darwin'\)\) return null;/);
+    // macOS: the library's install (Squirrel.Mac, through a loopback server it would start) is
+    // never armed and never reached - N1 allows no listening socket.
+    expect(body).toMatch(/updater\.autoInstallOnAppQuit = false;/);
+    expect(body).toMatch(/replaceSquirrelStep\(updater\);/);
+    expect(body).not.toMatch(/nativeUpdater|setFeedURL|createServer/);
+    // The download is compared with the release's own list before it is unpacked.
+    expect(body.indexOf('expected.digests.includes(digest)')).toBeGreaterThan(-1);
+    expect(body.indexOf('expected.digests.includes(digest)')).toBeLessThan(body.indexOf('await deps.stage('));
+    expect(body).toMatch(/stage: stageUpdate,/);
     // No network of its own beside the library.
     expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
     expect(INLINE_FETCH.test(body)).toBe(false);

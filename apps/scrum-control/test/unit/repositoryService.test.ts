@@ -40,6 +40,8 @@ function harness(roots: string[], options: Partial<RepositoryServiceOptions> = {
     knownPaths: () => h.known,
     now: () => NOW,
     refreshMs: 0,
+    // Measuring the files emits on its own; the tests that are about it turn it on.
+    footprint: null,
     ...options,
   });
   h.service.on('repository', (state) => h.states.push(state));
@@ -395,5 +397,183 @@ describe('RepositoryService reader', () => {
     expect(state.projects.map((p) => [p.path, p.branch, p.hasScrum])).toEqual([['C:\\dev\\app', 'dev', false]]);
     expect(reads).toEqual(['C:\\dev\\app\\.git\\HEAD']);
     expect(lists).toEqual(['C:\\dev', 'C:\\dev\\app']);
+  });
+});
+
+describe('RepositoryService stories', () => {
+  it('reads one story with its prototypes, their records and the folder the pages are served from', async () => {
+    const root = await scrumProject('idle', {
+      files: {
+        'docs/prototypes/lights/index.html': '<title>Harbour lights</title>',
+        'docs/prototypes/lights/b-night.html': '<title>At night</title>',
+        'docs/prototypes/lights/README.md': '---\nstatus: approved\nstories: [40]\n---\n\n# Lights\n\nTwo variants.\n\n## Screens\n\n- day\n- night\n',
+      },
+      now: NOW,
+    });
+    const h = harness([]);
+    const read = await h.service.story(`${root}\\`, '40');
+    expect(read?.detail).toMatchObject({
+      id: '040',
+      title: 'Harbour lights',
+      status: 'ready',
+      path: 'docs/requirements/040-story.md',
+      isFiled: false,
+      criteriaDone: 0,
+      criteriaTotal: 1,
+      deliverablesDone: 0,
+      deliverablesTotal: 2,
+    });
+    expect(read?.detail.sections.map((s) => s.key)).toEqual(['requirement', 'criteria', 'deliverables']);
+    expect(read?.detail.prototypes.map((p) => [p.id, p.status, p.pages.map((page) => page.title)])).toEqual([
+      ['lights', 'approved', ['Harbour lights', 'At night']],
+    ]);
+    expect(read?.docs.get('lights')?.map((s) => s.title)).toEqual(['', 'Screens']);
+    expect(read?.prototypesDir.replace(/\\/g, '/')).toBe(`${root.replace(/\\/g, '/')}/docs/prototypes`);
+    expect(await h.service.story(root, '999')).toBeNull();
+  });
+
+  it('lists the finished stories from the index, and a story that only the index knows comes back as its line', async () => {
+    const root = await scrumProject('idle', { files: { 'docs/requirements/done/022-berths.md': '---\nid: 022\ntitle: Berth numbers\nstatus: done\n---\n' }, now: NOW });
+    const h = harness([]);
+    expect(await h.service.doneStories(root)).toEqual([
+      { id: '022', title: 'Berth numbers', sprint: 'S09', result: 'ok', hasFile: true },
+      { id: '021', title: 'Quay layout', sprint: 'S09', result: 'ok', hasFile: false },
+    ]);
+    const gone = await h.service.story(root, '021');
+    expect(gone?.detail).toMatchObject({ id: '021', title: 'Quay layout', path: null, isFiled: true, sprint: 'S09', sections: [] });
+    expect(await h.service.doneStories(join(root, 'nowhere'))).toEqual([]);
+  });
+});
+
+describe('RepositoryService storage', () => {
+  it('measures the ai-scrum files behind the pass and fills the figure in, once per time to live', async () => {
+    const root = await fixtureRoot();
+    const calls: string[] = [];
+    let clock = NOW;
+    let open = (): void => undefined;
+    let gate: Promise<void> | null = new Promise<void>((resolve) => (open = resolve));
+    const h = harness([root], {
+      now: () => clock,
+      storageTtlMs: 60_000,
+      footprint: async (path) => {
+        calls.push(basename(path));
+        if (gate !== null) await gate;
+        return {
+          groups: [{ kind: 'stories', files: 4, bytes: 4000, historyFiles: 1, historyBytes: 1000 }],
+          files: 4,
+          bytes: 4000,
+          history: [],
+        };
+      },
+    });
+    const first = await h.service.refresh();
+    // The pass does not wait for the measuring: the tiles are there first.
+    expect(first.projects.map((p) => p.storage)).toEqual([null, null, null]);
+    open();
+    gate = null;
+    await h.service.whenMeasured();
+    expect(calls.sort()).toEqual(['building', 'idle', 'releasing']);
+    expect(h.service.getState().projects.map((p) => p.storage)).toEqual(
+      Array.from({ length: 3 }, () => ({
+        files: 4,
+        bytes: 4000,
+        historyFiles: 1,
+        historyBytes: 1000,
+        groups: [{ kind: 'stories', files: 4, bytes: 4000, historyFiles: 1, historyBytes: 1000 }],
+        measuredAt: NOW,
+      })),
+    );
+    // Each figure arrived as a change of its own.
+    expect(h.states.filter((state) => state.projects.some((p) => p.storage !== null)).length).toBeGreaterThanOrEqual(3);
+
+    // A pass within the time to live keeps the figures and measures nothing.
+    calls.length = 0;
+    h.states.length = 0;
+    clock += 30_000;
+    await h.service.refresh();
+    await h.service.whenMeasured();
+    expect(calls).toEqual([]);
+    expect(h.service.getState().projects.every((p) => p.storage?.measuredAt === NOW)).toBe(true);
+    // ...and a re-measurement that finds the same sizes is no change.
+    clock += 60_000;
+    await h.service.refresh();
+    await h.service.whenMeasured();
+    expect(calls.sort()).toEqual(['building', 'idle', 'releasing']);
+    // Two passes, each with its scanning flag going on and off: nothing else was sent.
+    expect(h.states.map((state) => state.scanning)).toEqual([true, false, true, false]);
+  });
+
+  it('measures real files: the folders the profile names, read-only', async () => {
+    const root = await makeTempDir('sc-repo-');
+    const copy = await scrumProject('idle', {
+      files: {
+        '.git/HEAD': 'ref: refs/heads/main\n',
+        'docs/requirements/done/021-quay.md': 'x'.repeat(500),
+        'docs/sprints/done/S09/progress.md': 'y'.repeat(300),
+        'docs/sprints/done/S09/logs/gate.log': 'z'.repeat(200),
+        // The newest finished sprint stays whole: /roadmap reads its review.
+        'docs/sprints/done/S98/sprint.md': '---\nid: S98\nstatus: done\n---\n',
+        'docs/sprints/done/S98/review.md': 'w'.repeat(400),
+      },
+      now: NOW,
+    });
+    await cp(copy, join(root, 'idle'), { recursive: true });
+    const h = harness([root], { footprint: undefined });
+    await h.service.refresh();
+    await h.service.whenMeasured();
+    const storage = h.service.getState().projects[0]!.storage!;
+    expect(storage.groups.map((group) => [group.kind, group.historyFiles, group.historyBytes])).toEqual([
+      ['stories', 1, 500],
+      ['sprints', 2, 500],
+      ['cards', 0, 0],
+      ['prototypes', 0, 0],
+    ]);
+    expect([storage.historyFiles, storage.historyBytes]).toEqual([3, 1000]);
+    expect(storage.files).toBeGreaterThan(8);
+    expect(storage.measuredAt).toBe(NOW);
+  });
+
+  it('a project page gets the last figure at once and a stale one is measured behind it', async () => {
+    const root = await fixtureRoot();
+    let size = 100;
+    let clock = NOW;
+    const h = harness([root], {
+      now: () => clock,
+      footprint: async () => ({ groups: [], files: 1, bytes: size, history: [] }),
+    });
+    await h.service.refresh();
+    await h.service.whenMeasured();
+    const path = join(root, 'idle');
+
+    size = 250;
+    clock += 60_000;
+    expect((await h.service.describe(path)).project.storage?.bytes).toBe(100);
+    await tick();
+    expect(h.service.getProject(normalizePathKey(path))!.storage?.bytes).toBe(100);
+
+    clock += 10 * 60_000;
+    expect((await h.service.describe(path)).project.storage?.bytes).toBe(100);
+    await until(() => h.service.getProject(normalizePathKey(path))!.storage?.bytes === 250);
+    expect(h.service.getProject(normalizePathKey(path))!.storage).toMatchObject({ bytes: 250, measuredAt: clock });
+    // A folder without ai-scrum is never measured.
+    expect((await h.service.describe(join(root, 'no-scrum'))).project.storage).toBeNull();
+  });
+
+  it('reads what a cleanup may remove, and that it must wait while a sprint runs', async () => {
+    const root = await fixtureRoot();
+    const history = [{ kind: 'stories' as const, id: '021', title: 'Quay', paths: ['docs/requirements/done/021-quay.md'], files: 1, bytes: 500, at: 5 }];
+    const h = harness([root], { footprint: async () => ({ groups: [], files: 1, bytes: 500, history }) });
+    await h.service.refresh();
+    await h.service.whenMeasured();
+
+    expect(await h.service.cleanupRead(join(root, 'idle'))).toEqual({ history, blocked: null });
+    expect((await h.service.cleanupRead(join(root, 'building')))?.blocked).toMatch(/^Sprint S14 is running\./);
+    // A release check that has ended holds nothing up; one that was started and not ended does.
+    expect((await h.service.cleanupRead(join(root, 'releasing')))?.blocked).toBeNull();
+    await writeFile(join(root, 'releasing', '.git', 'ai-scrum', 'trail.md'), '- 2026-11-17 11:03 · S09 · release-check · started\n');
+    expect((await h.service.cleanupRead(join(root, 'releasing')))?.blocked).toBe('A release check is running. Clean up when it is done.');
+    // No ai-scrum, or measuring turned off: there is nothing to plan.
+    expect(await h.service.cleanupRead(join(root, 'no-scrum'))).toBeNull();
+    expect(await harness([root]).service.cleanupRead(join(root, 'idle'))).toBeNull();
   });
 });

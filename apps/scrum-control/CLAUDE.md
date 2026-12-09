@@ -1,6 +1,6 @@
 # scrum-control — project rules
 
-Windows desktop app (a window in the taskbar): the control for ai-scrum projects across the
+Desktop app for Windows and macOS (a window in the taskbar, or in the Dock): the control for ai-scrum projects across the
 owner's development folders - what runs, what needs the owner, each project's roadmap, stories and
 sprints - and the inbox for the cards that wait on the user. A fork of claude-control 1.1.1. The
 spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution flow are in [CONTRIBUTING.md](CONTRIBUTING.md). Run every command from `apps/scrum-control`.
@@ -10,8 +10,8 @@ spec is [docs/CONCEPT.md](docs/CONCEPT.md); setup and contribution flow are in [
 | Lane | Trigger | Runs | Blocks | Budget |
 | --- | --- | --- | --- | --- |
 | Story | local, before a story is done | `npm test` (whole suite) | the story | ≤ 30 s |
-| PR | `.github/workflows/scrum-control-validate.yml` at the repo root | typecheck, `npm test` | the merge | `npm test` ≤ 30 s |
-| Release | `.github/workflows/scrum-control-release.yml` at the repo root | when a release is due: `npm test`, then build and publish the installer | the release | `npm test` ≤ 30 s; 0 s when nothing releases |
+| PR | `.github/workflows/scrum-control-validate.yml` at the repo root | typecheck, `npm test`, the Windows package; on a macOS runner the three Mac test files and an unpacked, ad-hoc signed package | the merge | `npm test` ≤ 30 s |
+| Release | `.github/workflows/scrum-control-release.yml` at the repo root | when a release is due: `npm test`, build the installer, create the release as a draft; then a macOS job builds the dmg and zip files and publishes it | the release | `npm test` ≤ 30 s; 0 s when nothing releases |
 | Perf | `npm run test:perf`, local only | N4/N5 strict 2 s budgets, `fileParallelism: false` | nothing; reports | none (non-blocking) |
 
 Budgets are targets from one local measurement; exceeding one opens a story, nothing enforces it.
@@ -31,13 +31,30 @@ possible, record it as a story or follow-up and name it in the commit message.
   What the app needs from a format - to read it, or to write a card's answer - is added there as
   a pure function with a test in the mod's suite, and the mod's own tests
   (`claude plugin test plugins/scrum-cockpit`) must still pass.
-- **One write.** The app writes one thing into a project: the answer of a card - `status:` and
-  the lines under `## Answer` of a file in the project's cards folder (CONCEPT §11). Only
-  `src/main/cards.ts` does it, for a card named by project and id, after reading the file again.
+- **One write, one removal.** The app writes one thing into a project: the answer of a card -
+  `status:` and the lines under `## Answer` of a file in the project's cards folder (CONCEPT
+  §11). Only `src/main/cards.ts` does it, for a card named by project and id, after reading the
+  file again. And it removes one kind of thing, only when the owner asks: history of the ai-scrum
+  files, moved to the bin (CONCEPT §14). Only `src/main/cleanup.ts` does it, with
+  `shell.trashItem`, for items main selected from a read made for that call - the renderer names
+  kinds and an age, never a path. Nothing is unlinked and nothing is cleaned up by itself.
   The app never edits code, stories or any other project file, never runs a workflow step or a
   git command, never types into a session, and never writes into Claude Code's state. The only
-  program it starts is VS Code, on a project folder, from `src/main/vscode.ts`, without a shell. `core/` opens no file for writing.
-  `test/unit/boundaries.test.ts` pins all of it; a second writer has to be argued for there.
+  program it starts for the owner is VS Code, on a project folder, from `src/main/vscode.ts`,
+  without a shell. `core/` opens no file for writing.
+  `test/unit/boundaries.test.ts` pins all of it; a further writer or spawner has to be argued for there.
+- **A prototype is a stranger.** A design prototype is a project's code shown inside the window
+  (CONCEPT §13). It runs in the renderer's one sandboxed `<iframe>`, under the `scrum-proto`
+  scheme that only `src/main/prototypes.ts` registers, without the app's API, offline, and
+  confined to its prototypes folder. Never give it a preload, the app's origin or the network.
+- **macOS is the same app behind a seam.** What differs lives in one place each: the jump
+  (`Focuser`: `main/focus/focuser.ts` on Windows, `main/focus/mac.ts` on a Mac), the update
+  backend (`nsisBackend` / `macBackend` in `main/updater.ts`; the Mac install in
+  `main/macInstall.ts` and `core/updates/macInstall.ts`, CONCEPT §9), the window
+  (`WindowManager`'s `platform`), and `renderer/lib/platform.ts`. No Mac is at hand: Mac-only
+  code takes its system calls as injected parts and is tested with fakes on Windows; what only
+  a Mac can prove runs in the validate workflow's macOS job. Do not call Mac behaviour verified
+  unless it ran there.
 - **Identity.** Nothing the app writes may collide with claude-control (data dir, AppUserModelId,
   toast scheme, autostart entry, update stage) — see CONCEPT §1. Fixture paths that merely
   contain `claude-control` as a folder name are test data, not identity.

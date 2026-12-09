@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
@@ -34,4 +34,18 @@ for (const [status, color] of [['waiting', '#FF9F0A'], ['done', '#30D158']]) {
   const badge = `<circle cx="198" cy="198" r="41" fill="#fff"/><circle cx="198" cy="198" r="32" fill="${color}"/>`;
   await writeFile(join(icons, `app-${status}.png`), render(master.replace('</svg>', `${badge}</svg>`), 256));
 }
-console.log('Generated app.ico and app.png plus the two status PNGs from SVG sources.');
+// macOS: electron-builder makes the .icns from this PNG (electron-builder.yml, `mac.icon`). A
+// Mac icon leaves a margin around its shape - 824 of 1024 px - where the Windows art runs almost
+// to the edge, so the master is drawn smaller in the middle of the canvas. It lies outside
+// assets/icons/, which is shipped inside the app: this file is only read at build time.
+const MAC_BODY = 824 / 1024;
+const drawn = 232 / 256; // the master's own shape: 232 of its 256 units
+const inner = (256 * MAC_BODY) / drawn;
+const at = (256 - inner) / 2;
+const framed = master.replace('<svg ', `<svg x="${at.toFixed(3)}" y="${at.toFixed(3)}" width="${inner.toFixed(3)}" height="${inner.toFixed(3)}" `);
+await mkdir(join(root, 'assets', 'mac'), { recursive: true });
+await writeFile(
+  join(root, 'assets', 'mac', 'icon.png'),
+  render(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">${framed}</svg>`, 1024),
+);
+console.log('Generated app.ico and app.png plus the two status PNGs, and mac/icon.png, from SVG sources.');

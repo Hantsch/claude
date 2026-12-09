@@ -6,6 +6,7 @@
  * The one path that crosses is the one `pickFolder` returns.
  */
 
+import { relative, resolve } from 'node:path';
 import { BrowserWindow, app, clipboard, dialog, ipcMain, shell } from 'electron';
 import type { ActivityService } from '../core/activity/service.ts';
 import type { WindowSource } from '../core/context/windowSource.ts';
@@ -15,14 +16,20 @@ import type { HostRoot } from '../core/hosts/roots.ts';
 import type { ProjectsService } from '../core/projects/service.ts';
 import type { RepositoryService } from '../core/repository/service.ts';
 import type { SessionId } from '../core/model/types.ts';
-import { answerCard, evidenceFile, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
+import type { PrototypeServer } from '../core/prototypes/server.ts';
+import { storyView } from '../core/repository/story.ts';
+import { answerCard, evidenceFile, insideProject, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
+import { cleanupPlan, removeHistory, toCleanupRequest } from './cleanup.ts';
 import type { FavouritesStore } from './favouritesStore.ts';
 import { inboxKey, type InboxStore } from './inboxStore.ts';
 import {
   IPC,
   type ActivityReport,
   type CardActionResult,
+  type CleanupPlan,
+  type CleanupResult,
   type DiagnosticsInfo,
+  type DoneStoryView,
   type FocusResult,
   type HostRootInfo,
   type InboxLater,
@@ -30,9 +37,10 @@ import {
   type ProjectDetail,
   type RepoState,
   type ScrumCard,
+  type StoryPageView,
   type WindowState,
 } from '../shared/ipc.ts';
-import type { WindowFocuser } from './focus/focuser.ts';
+import type { Focuser } from './focus/focuser.ts';
 import type { SettingsStore } from './settings.ts';
 import type { ShortcutManager } from './shortcuts.ts';
 import type { ProtocolRegistration } from './toast-protocol.ts';
@@ -42,7 +50,7 @@ import type { WindowManager } from './windows.ts';
 export interface IpcDeps {
   engine: ControlEngine;
   settings: SettingsStore;
-  focuser: WindowFocuser;
+  focuser: Focuser;
   windows: WindowManager;
   shortcutManager: ShortcutManager;
   claudeDir: string;
@@ -69,6 +77,8 @@ export interface IpcDeps {
   activity: ActivityService;
   /** The projects starred in the Projects view. */
   favourites: FavouritesStore;
+  /** Hands out the addresses the window loads prototype pages from. */
+  prototypes: PrototypeServer;
 }
 
 /** A pass over the session logs younger than this answers a view that asks for a fresh one. */
@@ -81,20 +91,35 @@ interface KnownProject {
   name: string;
   /** A VS Code window is open on it: only an active project has one. */
   hasWindow: boolean;
+  /** One of its sessions is working right now. */
+  isWorking: boolean;
   cards: ScrumCard[];
 }
 
 export function registerIpc(deps: IpcDeps): void {
+  // Re-read at once after the app changed something in a project, also after a refusal: what
+  // was on screen was stale then.
+  const rereadProject = async (path: string): Promise<void> => {
+    await Promise.all([deps.projects.refreshProject(path), deps.repository.refreshProject(path)]);
+  };
+
   // The one lookup of a project key: the active projects first (their state is the watched one),
   // then the repository. The renderer only ever names a project by this key.
   const projectOf = (key: unknown): KnownProject | undefined => {
     if (typeof key !== 'string') return undefined;
     const active = deps.projects.getProject(key);
     if (active) {
-      return { key: active.key, path: active.path, name: active.name, hasWindow: active.hasWindow, cards: active.scrum?.cards ?? [] };
+      return {
+        key: active.key,
+        path: active.path,
+        name: active.name,
+        hasWindow: active.hasWindow,
+        isWorking: active.sessions.some((session) => session.status === 'working'),
+        cards: active.scrum?.cards ?? [],
+      };
     }
     const repo = deps.repository.getProject(key);
-    if (repo) return { key: repo.key, path: repo.path, name: repo.name, hasWindow: false, cards: repo.scrum?.cards ?? [] };
+    if (repo) return { key: repo.key, path: repo.path, name: repo.name, hasWindow: false, isWorking: false, cards: repo.scrum?.cards ?? [] };
     return undefined;
   };
 
@@ -143,6 +168,82 @@ export function registerIpc(deps: IpcDeps): void {
     return failure === '' ? { ok: true, message: `Opened ${project.path}` } : { ok: false, message: failure };
   });
 
+  // --- Stories and their prototypes (CONCEPT §6, §12). A story is named by its project's key
+  // and its id; the file is found by the parser in the folder main knows. ---
+
+  const noProject: ProjectActionResult = { ok: false, message: 'That project is no longer shown.' };
+
+  ipcMain.handle(IPC.getStory, async (_event, key: unknown, storyId: unknown): Promise<StoryPageView | null> => {
+    const project = projectOf(key);
+    if (!project || typeof storyId !== 'string') return null;
+    const read = await deps.repository.story(project.path, storyId);
+    if (read === null) return null;
+    // A page's address is made here, from the prototypes folder the profile names.
+    const under = (pagePath: string): string => relative(resolve(read.prototypesDir), resolve(project.path, pagePath));
+    return storyView({
+      detail: read.detail,
+      docs: read.docs,
+      urlOf: (pagePath) => deps.prototypes.urlOf(read.prototypesDir, under(pagePath)),
+    });
+  });
+
+  ipcMain.handle(IPC.getDoneStories, async (_event, key: unknown): Promise<DoneStoryView[]> => {
+    const project = projectOf(key);
+    return project ? deps.repository.doneStories(project.path) : [];
+  });
+
+  ipcMain.handle(IPC.openStoryFile, async (_event, key: unknown, storyId: unknown): Promise<ProjectActionResult> => {
+    const project = projectOf(key);
+    if (!project) return noProject;
+    const read = typeof storyId === 'string' ? await deps.repository.story(project.path, storyId) : null;
+    const target = read === null || read.detail.path === null ? null : insideProject(project.path, read.detail.path);
+    if (read === null || target === null) return { ok: false, message: 'That story has no file any more.' };
+    const failure = await shell.openPath(target);
+    return failure === '' ? { ok: true, message: `Opened ${read.detail.path}` } : { ok: false, message: failure };
+  });
+
+  // The system's browser, for a look outside the window: named by story, prototype and page
+  // number, so only something the story is linked to is opened.
+  ipcMain.handle(
+    IPC.openPrototype,
+    async (_event, key: unknown, storyId: unknown, prototypeId: unknown, pageIndex: unknown): Promise<ProjectActionResult> => {
+      const project = projectOf(key);
+      if (!project) return noProject;
+      const read = typeof storyId === 'string' ? await deps.repository.story(project.path, storyId) : null;
+      const proto = read?.detail.prototypes.find((candidate) => candidate.id === prototypeId);
+      if (proto === undefined) return { ok: false, message: 'That prototype is no longer linked to the story.' };
+      const page = typeof pageIndex === 'number' ? proto.pages[pageIndex] : undefined;
+      const shown = page?.path ?? proto.entry ?? proto.doc ?? proto.path;
+      const target = insideProject(project.path, shown);
+      if (target === null) return { ok: false, message: 'That prototype is not inside the project.' };
+      const failure = await shell.openPath(target);
+      return failure === '' ? { ok: true, message: `Opened ${shown}` } : { ok: false, message: failure };
+    },
+  );
+
+  // --- Storage and cleanup (CONCEPT §14). The renderer names kinds and an age; what goes is
+  // read again here, right before it goes. ---
+
+  ipcMain.handle(IPC.getCleanupPlan, async (_event, key: unknown): Promise<CleanupPlan | null> => {
+    const project = projectOf(key);
+    if (!project) return null;
+    const read = await deps.repository.cleanupRead(project.path);
+    return read === null ? null : cleanupPlan(read, { projectPath: project.path, isWorking: project.isWorking, now: Date.now() });
+  });
+
+  ipcMain.handle(IPC.cleanUpProject, async (_event, key: unknown, raw: unknown): Promise<CleanupResult> => {
+    const project = projectOf(key);
+    const request = toCleanupRequest(raw);
+    if (!project) return { ok: false, message: noProject.message, removed: 0, bytes: 0 };
+    if (request === null) return { ok: false, message: 'Nothing was chosen to clean up.', removed: 0, bytes: 0 };
+    const read = await deps.repository.cleanupRead(project.path);
+    if (read === null) return { ok: false, message: 'The project could not be read.', removed: 0, bytes: 0 };
+    const result = await removeHistory(read, request, { projectPath: project.path, isWorking: project.isWorking, now: Date.now() });
+    await deps.repository.measure(project.path);
+    await rereadProject(project.path);
+    return result;
+  });
+
   // A star belongs to a project main knows; one on a project that is gone can still be taken off.
   ipcMain.handle(IPC.getFavourites, (): string[] => deps.favourites.get());
 
@@ -187,11 +288,6 @@ export function registerIpc(deps: IpcDeps): void {
     };
   };
   const noCard: CardActionResult = { ok: false, message: 'That card is no longer shown.' };
-
-  // Re-read at once, also after a refusal: the card on screen was stale then.
-  const rereadProject = async (path: string): Promise<void> => {
-    await Promise.all([deps.projects.refreshProject(path), deps.repository.refreshProject(path)]);
-  };
 
   ipcMain.handle(IPC.answerCard, async (_event, key: unknown, id: unknown, raw: unknown): Promise<CardActionResult> => {
     const found = cardOf(key, id);

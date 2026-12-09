@@ -1,16 +1,19 @@
 /**
  * The main window: the one surface of the app (§8). Frameless, with the renderer's own title
- * bar and the native resize borders, and in the taskbar like any other application.
+ * bar and the native resize borders, and in the taskbar like any other application. On macOS the
+ * window keeps the system's own buttons (the traffic lights) over that title bar, and the count
+ * of what needs the owner sits on the dock icon instead of the taskbar button.
  *
  * It is locked down per §3: `contextIsolation: true`, `nodeIntegration: false`, no filesystem
  * access from the renderer, and navigation to anything but the bundled document is refused -
  * the app has no network features of its own (N1).
  */
 
-import { BrowserWindow, nativeTheme, screen, shell, type NativeImage } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen, shell, type NativeImage } from 'electron';
 import { join } from 'node:path';
 import { IPC, type MainTab, type NavigateTarget, type WindowState } from '../shared/ipc.ts';
 import { appIcon, applyTaskbarIcon } from './icon-assets.ts';
+import { confinePrototypeFrames } from './prototypes.ts';
 import { loadWindowState, mainWindowOptions, restoreWindowState, saveWindowState } from './windowState.ts';
 
 export type { MainTab };
@@ -32,7 +35,20 @@ export interface WindowManagerOptions {
   preload: string;
   /** Where the window's remembered bounds live. */
   userDataDir: string;
+  /** The platform the window is built for. Defaults to the one the app runs on; tests set it. */
+  platform?: NodeJS.Platform;
+  /** The macOS dock. Defaults to the app's own; tests set it. */
+  dock?: DockLike | null;
 }
+
+/** The two things the app asks of the macOS dock. */
+export interface DockLike {
+  setBadge(text: string): void;
+  bounce(type?: 'critical' | 'informational'): number;
+}
+
+/** Where the traffic lights sit in the renderer's 36px title bar. */
+export const TRAFFIC_LIGHTS = { x: 14, y: 11 };
 
 export interface OpenMainOptions {
   /** Open in the taskbar without taking the focus (the login item). Only for a new window. */
@@ -45,11 +61,18 @@ export class WindowManager {
   private flashing = false;
   /** The last overlay asked for; applied again to a window created after the request. */
   private overlay: { image: NativeImage | null; description: string } = { image: null, description: '' };
+  private readonly platform: NodeJS.Platform;
   private readonly onThemeUpdated = (): void => this.applyThemeToLiveWindows();
 
   constructor(options: WindowManagerOptions) {
     this.options = options;
+    this.platform = options.platform ?? process.platform;
     nativeTheme.on('updated', this.onThemeUpdated);
+  }
+
+  private dock(): DockLike | null {
+    if (this.platform !== 'darwin') return null;
+    return this.options.dock !== undefined ? this.options.dock : (app.dock ?? null);
   }
 
   /** Undoes the `nativeTheme` subscription taken in the constructor - call on app teardown. */
@@ -75,7 +98,7 @@ export class WindowManager {
    */
   openMain(target?: Partial<NavigateTarget>, options: OpenMainOptions = {}): BrowserWindow {
     const full: NavigateTarget | null = target?.tab
-      ? { tab: target.tab, projectKey: target.projectKey ?? null, cardKey: target.cardKey ?? null }
+      ? { tab: target.tab, projectKey: target.projectKey ?? null, cardKey: target.cardKey ?? null, storyId: target.storyId ?? null }
       : null;
 
     const existing = this.getMain();
@@ -97,7 +120,11 @@ export class WindowManager {
     const window = new BrowserWindow({
       ...mainWindowOptions(restored),
       show: false,
-      frame: false,
+      // macOS: the content reaches under the title bar and the system's buttons stay, in the
+      // renderer's title bar. Elsewhere there is no frame and the renderer draws the buttons.
+      ...(this.platform === 'darwin'
+        ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHTS }
+        : { frame: false }),
       backgroundColor: nativeTheme.shouldUseDarkColors ? MAIN_WINDOW_BG.dark : MAIN_WINDOW_BG.light,
       title: 'Scrum Control',
       icon: appIcon(),
@@ -113,7 +140,7 @@ export class WindowManager {
       else window.show();
       if (options.minimized) window.minimize();
       if (full) window.webContents.send(IPC.navigate, full);
-      if (this.overlay.image) window.setOverlayIcon(this.overlay.image, this.overlay.description);
+      if (this.platform === 'win32' && this.overlay.image) window.setOverlayIcon(this.overlay.image, this.overlay.description);
       this.sendState(window);
     });
 
@@ -200,16 +227,29 @@ export class WindowManager {
     this.openMain();
   }
 
-  /** The count on the taskbar button; null clears it. */
-  setOverlay(image: NativeImage | null, description: string): void {
+  /**
+   * The count of what needs the owner: an overlay on the taskbar button (Windows), the badge of
+   * the dock icon (macOS, `label` is its text). Null and an empty label clear it. `setOverlayIcon`
+   * exists on Windows only, so no other platform may reach it.
+   */
+  setOverlay(image: NativeImage | null, description: string, label = ''): void {
     this.overlay = { image, description };
-    this.getMain()?.setOverlayIcon(image, description);
+    if (this.platform === 'darwin') this.dock()?.setBadge(label);
+    else if (this.platform === 'win32') this.getMain()?.setOverlayIcon(image, description);
   }
 
-  /** Flashes the taskbar button until the window gets the focus. A no-op while it has it. */
+  /**
+   * Flashes the taskbar button until the window gets the focus; on macOS the dock icon bounces
+   * once instead (`flashFrame` there bounces until the app is activated). A no-op while the
+   * window has the focus.
+   */
   flash(): void {
     const window = this.getMain();
     if (!window || window.isFocused()) return;
+    if (this.platform === 'darwin') {
+      this.dock()?.bounce('informational');
+      return;
+    }
     this.flashing = true;
     window.flashFrame(true);
   }
@@ -251,5 +291,6 @@ export class WindowManager {
       const allowed = this.options.devServerUrl && url.startsWith(this.options.devServerUrl);
       if (!allowed) event.preventDefault();
     });
+    confinePrototypeFrames(window.webContents);
   }
 }

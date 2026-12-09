@@ -15,15 +15,30 @@ import type { AppSettings } from '../core/model/settings.ts';
 import type { SessionStatus } from '../core/model/status.ts';
 import type { ProjectSection, ProjectView } from '../core/projects/types.ts';
 import type {
+  CleanupItem,
+  CleanupPlan,
+  CleanupRequest,
+  CleanupResult,
+  DoneStoryView,
   MilestoneState,
   MilestoneView,
   ProjectDetail,
   ProjectScrumDetail,
+  PrototypePageView,
+  PrototypeRefusal,
+  PrototypeView,
   RepoProject,
   RepoState,
   RootSuggestion,
   SprintState,
   SprintView,
+  StorageKind,
+  StoragePerKind,
+  StorageSummary,
+  StoryBlockView,
+  StoryPageView,
+  StorySectionKind,
+  StorySectionView,
   StoryView,
 } from '../core/repository/types.ts';
 import type { ProjectScrumSummary, ScrumCard, ScrumNotificationToggles } from '../core/scrum/types.ts';
@@ -35,7 +50,12 @@ export type {
   ActivityProject,
   ActivityReport,
   AppSettings,
+  CleanupItem,
+  CleanupPlan,
+  CleanupRequest,
+  CleanupResult,
   ContextPressure,
+  DoneStoryView,
   HostId,
   MilestoneState,
   MilestoneView,
@@ -45,6 +65,9 @@ export type {
   ProjectScrumSummary,
   ProjectSection,
   ProjectView,
+  PrototypePageView,
+  PrototypeRefusal,
+  PrototypeView,
   RepoProject,
   RepoState,
   RootSuggestion,
@@ -55,6 +78,13 @@ export type {
   SessionView,
   SprintState,
   SprintView,
+  StorageKind,
+  StoragePerKind,
+  StorageSummary,
+  StoryBlockView,
+  StoryPageView,
+  StorySectionKind,
+  StorySectionView,
   StoryView,
 };
 
@@ -89,6 +119,8 @@ export interface NavigateTarget {
   projectKey: string | null;
   /** Inbox: the card to select, `<projectKey>#<cardId>`. */
   cardKey: string | null;
+  /** Projects view: the story of `projectKey` whose page to open. */
+  storyId: string | null;
 }
 
 /** What the custom title bar needs to know about the main window. */
@@ -256,6 +288,12 @@ export const IPC = {
   refreshActivity: 'cc:refresh-activity',
   getFavourites: 'cc:get-favourites',
   setFavourite: 'cc:set-favourite',
+  getStory: 'cc:get-story',
+  getDoneStories: 'cc:get-done-stories',
+  openStoryFile: 'cc:open-story-file',
+  openPrototype: 'cc:open-prototype',
+  getCleanupPlan: 'cc:get-cleanup-plan',
+  cleanUpProject: 'cc:clean-up-project',
 
   // main → renderer (send)
   settingsChanged: 'cc:settings-changed',
@@ -268,6 +306,7 @@ export const IPC = {
   favouritesChanged: 'cc:favourites-changed',
   windowStateChanged: 'cc:window-state',
   navigate: 'cc:navigate',
+  prototypeRefused: 'cc:prototype-refused',
 } as const;
 
 /** Shape exposed on `window.claudeControl` by the preload script. */
@@ -289,6 +328,18 @@ export interface RendererApi {
   openInVsCode(key: string): Promise<ProjectActionResult>;
   /** Opens the project's folder in Explorer. */
   openProjectFolder(key: string): Promise<ProjectActionResult>;
+  /** One story of a project, read fresh: its sections as blocks and its prototypes. Null for an unknown project or id. */
+  getStory(key: string, storyId: string): Promise<StoryPageView | null>;
+  /** The project's finished stories, newest first, from `done/INDEX.md`. */
+  getDoneStories(key: string): Promise<DoneStoryView[]>;
+  /** Opens the story's file with the system's program for it. */
+  openStoryFile(key: string, storyId: string): Promise<ProjectActionResult>;
+  /** Opens a prototype of a story in the system's browser: the page at `pageIndex`, else its folder or record. */
+  openPrototype(key: string, storyId: string, prototypeId: string, pageIndex: number): Promise<ProjectActionResult>;
+  /** What a cleanup could remove from the project's ai-scrum files right now; null without ai-scrum. */
+  getCleanupPlan(key: string): Promise<CleanupPlan | null>;
+  /** Moves the chosen history to the bin. Nothing is removed that the plan did not list. */
+  cleanUpProject(key: string, request: CleanupRequest): Promise<CleanupResult>;
   /** The keys of the projects starred in the Projects view. Kept in the app, never written to a project. */
   getFavourites(): Promise<string[]>;
   setFavourite(key: string, isFavourite: boolean): Promise<string[]>;
@@ -363,4 +414,6 @@ export interface RendererApi {
   onWindowStateChanged(listener: (state: WindowState) => void): () => void;
   /** Main asks the window to show a view (and select something in it). */
   onNavigate(listener: (target: NavigateTarget) => void): () => void;
+  /** A link out of a prototype was not followed; the frame that used it is empty now. */
+  onPrototypeRefused(listener: (refusal: PrototypeRefusal) => void): () => void;
 }

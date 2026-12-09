@@ -8,6 +8,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api.ts';
+import { hasAppModifier } from '../../lib/platform.ts';
 import { useAppData } from '../../data.tsx';
 import { lastActivityByProject } from '../../lib/activityModel.ts';
 import {
@@ -29,6 +30,7 @@ import { ViewHeader } from '../ui/ViewHeader.tsx';
 import { useStoredChoice } from '../ui/hooks.ts';
 import { AddFolder } from './AddFolder.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
+import { StoryPage } from './StoryPage.tsx';
 import { ProjectTile } from './ProjectTile.tsx';
 import { useFlash } from './parts.tsx';
 import '../../repo.css';
@@ -45,6 +47,9 @@ const SORTS: readonly HubSort[] = HUB_SORTS.map((entry) => entry.id);
 export function ProjectsHub(): React.JSX.Element {
   const { target } = useAppData();
   if (target.tab === 'projects' && target.projectKey !== null) {
+    if (target.storyId !== null) {
+      return <StoryPage key={`${target.projectKey}#${target.storyId}`} projectKey={target.projectKey} storyId={target.storyId} />;
+    }
     return <ProjectPage key={target.projectKey} projectKey={target.projectKey} />;
   }
   return <Hub />;
@@ -80,7 +85,7 @@ function Hub(): React.JSX.Element {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const slash = event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey && !isTyping(event.target);
-      const find = event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
+      const find = hasAppModifier(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
       if (!slash && !find) return;
       event.preventDefault();
       search.current?.focus();

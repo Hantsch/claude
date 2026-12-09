@@ -1,5 +1,13 @@
 /**
- * Autostart (Windows login item).
+ * Autostart (the login item).
+ *
+ * macOS first, because it is short: a login item there has no command line, so nothing but
+ * `openAtLogin` is set, and the app learns that it was started at login from
+ * `wasOpenedAtLogin`. From macOS 13 the system may ask the owner to allow the item, or keep it
+ * off for an app that is not notarized; the setting then stays on while nothing starts, and the
+ * item shows under System Settings > General > Login Items.
+ *
+ * Windows:
  *
  * Everything here goes through `path` + `args` **identically** on get and set. On Windows
  * Electron writes an `HKCU\...\Run` value whose data is the formatted command line, and
@@ -22,8 +30,31 @@ function loginItemOptions(): { path: string; args: string[] } {
 }
 
 /** Registers or removes the login item for the *current* executable location. */
-export function applyAutostart(enabled: boolean): void {
+export function applyAutostart(enabled: boolean, platform: NodeJS.Platform = process.platform): void {
+  if (platform === 'darwin') {
+    try {
+      app.setLoginItemSettings({ openAtLogin: enabled });
+    } catch {
+      // The system refused the item: the app starts by hand, nothing else depends on it.
+    }
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: enabled, ...loginItemOptions() });
+}
+
+/**
+ * Whether this run was started by the login item: the flag on Windows, the system's word on
+ * macOS. macOS 13 and later no longer says (`wasOpenedAtLogin` is always false there), so on a
+ * current Mac a start at login shows the window like any other start.
+ */
+export function startedAtLogin(argv: readonly string[], platform: NodeJS.Platform = process.platform): boolean {
+  if (argv.includes(AUTOSTART_FLAG)) return true;
+  if (platform !== 'darwin') return false;
+  try {
+    return app.getLoginItemSettings().wasOpenedAtLogin === true;
+  } catch {
+    return false;
+  }
 }
 
 /**

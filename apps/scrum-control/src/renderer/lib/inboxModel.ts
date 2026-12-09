@@ -191,21 +191,23 @@ export function replyLines(card: ScrumCard, reply: CardReply): string[] {
 // --- Inline markdown ---
 
 export interface InlinePart {
-  type: 'text' | 'code' | 'bold';
+  type: 'text' | 'code' | 'bold' | 'strike';
   text: string;
 }
 
 /**
- * A card's text as parts: `code`, **bold** and plain text. A link is reduced to its text: the
- * window opens nothing a card names.
+ * A card's text as parts: `code`, **bold**, ~~struck~~ and plain text. A link is reduced to its
+ * text: the window opens nothing a card names.
  */
 export function inlineParts(text: string): InlinePart[] {
   const plain = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
   const parts: InlinePart[] = [];
   let last = 0;
-  for (const m of plain.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*/g)) {
+  for (const m of plain.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|~~(?=\S)(.+?)~~/g)) {
     if (m.index > last) parts.push({ type: 'text', text: plain.slice(last, m.index) });
-    parts.push(m[1] !== undefined ? { type: 'code', text: m[1] } : { type: 'bold', text: m[2] ?? '' });
+    if (m[1] !== undefined) parts.push({ type: 'code', text: m[1] });
+    else if (m[2] !== undefined) parts.push({ type: 'bold', text: m[2] });
+    else parts.push({ type: 'strike', text: (m[3] ?? '').trim() });
     last = m.index + m[0].length;
   }
   if (last < plain.length) parts.push({ type: 'text', text: plain.slice(last) });

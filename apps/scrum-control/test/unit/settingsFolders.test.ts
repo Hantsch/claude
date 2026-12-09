@@ -14,6 +14,7 @@ const project = (root: string, name: string): RepoProject => ({
   branch: null,
   hasScrum: false,
   scrum: null,
+  storage: null,
   error: null,
 });
 

@@ -25,12 +25,13 @@ export interface VsCodeFolders {
 
 export const NO_VSCODE_FOLDERS: VsCodeFolders = { opened: [], known: [] };
 
-/** The user-data folders of VS Code and its forks, under `%APPDATA%`. */
+/** The user-data folders of VS Code and its forks, under `%APPDATA%` (macOS: `~/Library/Application Support`). */
 export const VSCODE_FLAVOURS = ['Code', 'Code - Insiders', 'VSCodium'] as const;
 
 /**
  * `file:///c%3A/dev/x` → `c:\dev\x`; `vscode-remote://wsl%2Bubuntu/home/u/x` →
- * `\\wsl.localhost\ubuntu\home\u\x`. Null for anything else (SSH, containers, untitled).
+ * `\\wsl.localhost\ubuntu\home\u\x`; `file:///Users/u/dev/x` (macOS, Linux) → `/Users/u/dev/x`.
+ * Null for anything else (SSH, containers, untitled).
  */
 export function folderUriToPath(uri: string): string | null {
   const file = /^file:\/\/\/([a-zA-Z])(?::|%3[aA])(\/.*)?$/.exec(uri);
@@ -45,6 +46,12 @@ export function folderUriToPath(uri: string): string | null {
     const rest = safeDecode(wsl[2]!);
     if (distro === null || rest === null) return null;
     return `\\\\wsl.localhost\\${distro}${rest.replace(/\//g, '\\')}`.replace(/\\$/, '');
+  }
+  // A path without a drive: a folder on macOS or Linux.
+  const posix = /^file:\/\/(\/[^?#]+)$/.exec(uri);
+  if (posix) {
+    const path = safeDecode(posix[1]!);
+    return path === null ? null : path.replace(/(.)\/+$/, '$1');
   }
   return null;
 }

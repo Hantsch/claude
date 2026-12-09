@@ -1,0 +1,834 @@
+/*
+ * The story page (CONCEPT §6), the prototype viewer (§13), and the storage section with its
+ * cleanup dialog (§14). The page reuses the project page's head and cards (`repo.css`, `ui.css`);
+ * this file holds what is the story's own.
+ */
+
+/* ------------------------------------------------------------ story head */
+
+.st-page .card {
+  margin-bottom: 0;
+}
+
+.st-page > .card,
+.st-page > .rp-section,
+.st-page > .st-grid,
+.st-page > .st-protos,
+.st-page > .st-removed {
+  margin-bottom: var(--sp-4);
+}
+
+.st-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.st-head-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+/* The story's number: the thing the owner says out loud, so it is the largest mark on the page. */
+.st-id {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--accent);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.st-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-title {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.st-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-created {
+  margin-left: 4px;
+  font-size: var(--fs-sm);
+}
+
+.st-head-tools {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+}
+
+.st-result {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-done) 10%, transparent);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.st-result svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--status-done);
+}
+
+.st-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 320px));
+  gap: var(--sp-4);
+}
+
+.st-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px var(--sp-3);
+}
+
+.st-meter-label {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.st-meter-value {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.st-meter .progress {
+  grid-column: 1 / -1;
+}
+
+.st-commit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.st-commit code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.st-removed {
+  align-items: flex-start;
+}
+
+/* --------------------------------------------------------------- columns */
+
+/* The work on the left, what frames it (questions, decisions, hints) on the right. */
+.st-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
+  align-items: start;
+  gap: var(--sp-4);
+}
+
+.st-grid.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.st-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .st-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-head-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* ----------------------------------------------------------------- text */
+
+.st-part .card-body,
+.st-proto-doc {
+  font-size: var(--fs-md);
+  line-height: 1.55;
+}
+
+.st-para {
+  margin: 0 0 var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.st-para:last-child,
+.st-notes:last-child > :last-child {
+  margin-bottom: 0;
+}
+
+.st-notes + .st-rows,
+.st-rows + .st-notes {
+  margin-top: var(--sp-3);
+}
+
+.st-sub {
+  margin: var(--sp-3) 0 var(--sp-2);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.st-sub:first-child {
+  margin-top: 0;
+}
+
+.st-code {
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.st-page code,
+.dlg code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-active);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.st-page code.cmd {
+  cursor: pointer;
+}
+
+.st-page code.cmd:hover {
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg-active));
+}
+
+/* A list of a section: one row per item, a hairline between them. */
+.st-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-row {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.st-row:last-child {
+  padding-bottom: 0;
+}
+
+.st-row > .st-row-body {
+  grid-column: 3;
+}
+
+/* Without a label the text takes the label's column too. */
+.st-row > .st-mark + .st-row-body {
+  grid-column: 2 / -1;
+}
+
+.st-row.done > .st-row-body > .st-text {
+  color: var(--text-dim);
+}
+
+.st-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The box in front of an item: ticked, open, or a point where the file has no box. */
+.st-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 5px;
+}
+
+.st-mark.done {
+  background: var(--status-done);
+  color: #06210f;
+}
+
+.st-mark.open {
+  border: 1.5px solid var(--text-faint);
+}
+
+.st-mark.number {
+  width: auto;
+  min-width: 16px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.st-mark.point::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  content: '';
+}
+
+/* `AC2`, `D1`: what the workflow calls the item. */
+.st-label {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  margin-top: 1px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: 5px;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-details {
+  margin-top: 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.st-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.st-point.d2 {
+  margin-left: 22px;
+}
+
+.st-point.d3 {
+  margin-left: 44px;
+}
+
+.st-point .st-mark {
+  margin-top: 2px;
+}
+
+.st-point .st-label {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+/* The test that proves a criterion, under the criterion. */
+.st-test {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.st-test-tag {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------- cards of a story */
+
+.st-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-card-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  text-align: left;
+}
+
+.st-card-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+/* ------------------------------------------------------------ prototypes */
+
+.st-protos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.st-protos-title {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.st-protos-title .rp-faint {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.st-proto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.st-proto .card-head {
+  gap: var(--sp-2);
+}
+
+.st-proto .card-title {
+  min-width: 0;
+}
+
+/* The prototype's pages: a row of jumps above the frame. */
+.st-proto-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: var(--sp-2);
+}
+
+.st-proto-pages button {
+  max-width: 220px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-proto-pages button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.st-proto-pages button.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+/* The page itself. A prototype brings its own colours, so the frame starts white like a browser. */
+.st-proto-frame {
+  display: block;
+  width: 100%;
+  height: min(72vh, 760px);
+  min-height: 420px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.st-proto-doc {
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--row-divider);
+}
+
+.st-proto-part + .st-proto-part {
+  margin-top: var(--sp-3);
+}
+
+.st-proto-part > .rp-label {
+  margin: 0 0 6px;
+}
+
+.st-proto-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-width: 0;
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-xs);
+}
+
+/* A link out of the prototype was not followed. */
+.st-proto-note {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+.st-proto-note > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* "Larger": the prototype takes the window's content area; the story stays underneath. */
+.st-proto.large {
+  position: fixed;
+  z-index: 40;
+  inset: var(--titlebar-h) 0 0 var(--rail-w);
+  margin: 0;
+  border-radius: 0;
+}
+
+.st-proto.large .st-proto-frame {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* --------------------------------------------------------------- storage */
+
+.rp-storage {
+  margin-top: var(--sp-4);
+}
+
+.sg-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sg-row {
+  display: grid;
+  grid-template-columns: 96px minmax(80px, 1fr) 72px minmax(0, 220px);
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.sg-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+/* The bar is the kind's size; its lighter start is the part that is history. */
+.sg-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.sg-history {
+  display: block;
+  height: 100%;
+  border-radius: 999px 0 0 999px;
+  background: color-mix(in srgb, var(--status-stale) 85%, var(--accent));
+}
+
+.sg-size {
+  text-align: right;
+}
+
+.sg-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The size at the foot of a tile. */
+.rp-size {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--row-divider);
+}
+
+/* ---------------------------------------------------------------- stories */
+
+/* A row that opens a story's page. */
+.rp-tr.rp-open {
+  cursor: pointer;
+}
+
+.rp-tr.rp-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+button.rp-mini {
+  cursor: pointer;
+}
+
+button.rp-mini:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.rp-done .rp-sectionfoot {
+  justify-content: flex-start;
+}
+
+.rp-done-search {
+  flex: 1;
+  max-width: 320px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.rp-done-table {
+  max-height: 420px;
+  margin-top: var(--sp-2);
+  overflow-y: auto;
+}
+
+.rp-tr.rp-done-row {
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1.2fr) 52px;
+}
+
+/* ----------------------------------------------------------------- dialog */
+
+.dlg-backdrop {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.dlg {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(760px, 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+
+.dlg-head,
+.dlg-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.dlg-head {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--row-divider);
+}
+
+.dlg-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.dlg-foot {
+  border-top: 1px solid var(--row-divider);
+}
+
+.dlg-foot > :first-child {
+  margin-right: auto;
+  font-size: var(--fs-sm);
+}
+
+.dlg-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+  padding: var(--sp-4);
+  overflow-y: auto;
+}
+
+.dlg-lead {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.dlg-blocked {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--band-yellow) 10%, transparent);
+  color: var(--text);
+}
+
+.dlg-age {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.dlg-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dlg-kind {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.dlg-kind.none {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dlg-kind-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dlg-kind-text > :first-child {
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+
+.dlg-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.dlg-item {
+  display: grid;
+  grid-template-columns: 76px 52px minmax(0, 1fr) 64px 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--row-divider);
+  font-size: var(--fs-sm);
+}
+
+.dlg-item:first-child {
+  border-top: 0;
+}
+
+.dlg-item > :nth-last-child(-n + 2) {
+  text-align: right;
+}
+
+.dlg-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-done) 12%, transparent);
+  font-size: var(--fs-sm);
+}
+
+.dlg-result svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--status-done);
+}
+
+.dlg-result.bad {
+  background: color-mix(in srgb, var(--status-interrupted) 14%, transparent);
+}
+
+.dlg-result.bad svg {
+  color: var(--status-interrupted);
+}
+
+/* Struck text in a story: an answered question, a dropped point. */
+.st-text s,
+.st-row s {
+  color: var(--text-faint);
+}

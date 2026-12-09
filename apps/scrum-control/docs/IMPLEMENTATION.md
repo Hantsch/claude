@@ -390,3 +390,71 @@ Decisions:
   `replyLines` in `inboxModel.ts` builds the same lines; a test holds the two equal.
 - **The window opens on Projects**, as before. The Inbox tab is first in the bar, and its counts
   are visible from every tab.
+
+## 9. Story page, design prototypes, storage and cleanup
+
+How CONCEPT §6 (story page), §13 and §14 are built.
+
+| Part | Code |
+|---|---|
+| A story's parts, the finished stories, the links to prototypes, the footprint | `plugins/scrum-cockpit/hooks/scan.ts` - `parseStoryDetail`, `scanDoneStories`, `scanStory`, `storyPrototypeRefs`, `scanPrototypes`, `scanFootprint` |
+| The parser's shapes turned into plain ones for IPC | `src/core/repository/story.ts`, `types.ts`; read in `RepositoryService.story` / `cleanupRead` (`service.ts`) |
+| The story page | `src/renderer/components/repo/StoryPage.tsx`, `StoryBlocks.tsx`, `src/renderer/lib/storyModel.ts`, `src/renderer/story.css` |
+| Serving prototype pages | `src/core/prototypes/server.ts` (token per folder, static types, the content policy), `src/main/prototypes.ts` (the `scrum-proto` scheme, the frame's confinement) |
+| A link out of a prototype | `src/core/prototypes/frames.ts` (which frame was where), `prototypeRefused` to the window, `PrototypeCard.tsx` restores the page and shows the note |
+| The viewer | `src/renderer/components/repo/PrototypeCard.tsx` - the one `<iframe>` of the renderer |
+| Storage figures | `storageSummary` in `src/core/repository/story.ts`; `StorageSection.tsx`; the tile's total in `ProjectTile.tsx` |
+| What a cleanup selects | `src/core/repository/cleanupSelect.ts` (no imports: main decides with it, the dialog previews with it) |
+| The removal | `src/main/cleanup.ts` - `cleanupPlan`, `removeHistory`; `shell.trashItem` only; what blocks it in `cleanupBlocker` (`story.ts`) and `binBlocker` |
+| IPC | `getStory`, `getDoneStories`, `openStoryFile`, `openPrototype`, `getCleanupPlan`, `cleanUpProject`, `prototypeRefused` in `src/shared/ipc.ts` |
+
+Decisions:
+
+- **N2 after the cleanup.** A second exception to "read-only", pinned beside the first in
+  `test/unit/boundaries.test.ts`: `main/cleanup.ts` is the only file that names `trashItem`, has
+  one call site, holds no filesystem write verb, and checks the blocker before it selects.
+- **The newest finished sprint stays whole.** Found while reading the commands: `/roadmap check`
+  reads the most recent review under `sprints/done/`. The footprint leaves that sprint out.
+- **Unreleased stories are the owner's call.** `/release-check` reads the change type of every
+  story finished since the last release tag. The app cannot know what the next release will
+  hold, so the dialog says it, and the release check names stories it could not read.
+- **The content policy blocks before Electron asks.** A link out of a prototype is refused by
+  the page's policy before `will-frame-navigate` fires, and the frame goes blank. Main therefore
+  tracks where each frame was (`did-frame-navigate`) and tells the window on a failed load
+  (`did-fail-provisional-load`), which puts the last page back.
+- **A scheme, not `file:`.** A prototype under `file:` could read any file the user can. Under
+  `scrum-proto://<token>/` it has an origin of its own and reaches its folder only.
+
+## 10. macOS
+
+How the macOS parts of CONCEPT §1, §2, §5 and §9 are built. None of it has run on a Mac from
+this repository's development machine; what proves it is named per row.
+
+| Part | Code | Proven by |
+|---|---|---|
+| Window with the system's buttons, Dock badge and bounce | `WindowManager` (`platform`, `DockLike`) in `src/main/windows.ts`; `.app.mac` in `shell.css`; `renderer/lib/platform.ts` | `mainWindow.test.ts`, `projectsTabWiring.test.ts` (fakes) |
+| Login item | `applyAutostart`, `startedAtLogin` in `src/main/autostart.ts` | - |
+| Jump | `MacFocuser` in `src/main/focus/mac.ts` behind `Focuser` | `macFocus.test.ts` (a process table as text, a recorded `open`) |
+| Open in VS Code | the `darwin` branch of `launchVsCode` in `src/main/vscode.ts` | `vscode.test.ts` |
+| VS Code's open folders | the POSIX branch of `folderUriToPath` in `src/core/projects/vscodeFolders.ts` | `vscodeFolders.test.ts` |
+| Update: find, download | `macBackend`, `replaceSquirrelStep` in `src/main/updater.ts` | `macUpdater.test.ts` (fakes; the library's step read from its installed files) |
+| Update: decisions | `src/core/updates/macInstall.ts` - where the bundle is, why it cannot be replaced, what came out of the zip, the swap plan, `SWAP_SCRIPT` | `macInstall.test.ts`; the script runs for real in the validate workflow's macOS job |
+| Update: unpack, swap | `src/main/macInstall.ts` - `ditto`, the detached `/bin/sh` | `boundaries.test.ts` (what it may start) |
+| Build | `mac` / `dmg` in `electron-builder.yml`, `npm run package:mac`, `assets/mac/icon.png` | the `package-mac` job of `scrum-control-validate.yml` |
+| Release | `scripts/ci-release-mac.ps1`, the `release-mac` job | `ciRelease.test.ts` (order and wiring, by source); the first release |
+
+Decisions:
+
+- **An install of its own.** Squirrel.Mac wants the update signed like the running app with a
+  Developer ID. Without an Apple account the app is signed ad hoc, so the library's install
+  step is replaced by the app's: verified zip, `ditto`, a check of what came out, a swap after
+  quit that puts the old app back on failure.
+- **No listening socket, on a Mac either.** The library would serve the zip to Squirrel from a
+  loopback server. Replacing that step keeps N1 whole.
+- **The swap is a shell script, and that is the argued exception.** An app cannot replace its
+  bundle while it runs, so something has to outlive it. The script is a constant, every path
+  is an argument checked before, and the folder it removes has to carry the app's own prefix.
+- **No window enumeration.** It needs the Accessibility or Screen Recording permission. A jump
+  brings the hosting app forward with `open` and says what it could not do.
+- **A draft first.** The Windows job creates the release as a draft, the macOS job publishes
+  it, so the latest release never lacks one platform's update file.

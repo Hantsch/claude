@@ -8,7 +8,7 @@
 
 import { formatDateTime } from '../../lib/format.ts';
 import type { HubProject } from '../../lib/repoModel.ts';
-import { attentionNotes, lastWorkedText, liveText } from '../../lib/repoModel.ts';
+import { attentionNotes, lastWorkedText, liveText, storageText } from '../../lib/repoModel.ts';
 import { Chip } from '../ui/Chip.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { Progress } from '../ui/Progress.tsx';
@@ -42,6 +42,7 @@ export function ProjectTile({
   const { scrum, progress, cards, stories } = project;
   const live = liveText(project);
   const worked = lastWorkedText(project.lastActivityAt, now);
+  const size = storageText(project.storage);
   const where = project.elsewhere ? project.path.replace(/[\\/][^\\/]*$/, '') : '';
   return (
     <li className="rp-tile">
@@ -137,6 +138,11 @@ export function ProjectTile({
                     {stories.open} open
                     {stories.unassigned > 0 && <span className="rp-faint"> - {stories.unassigned} unassigned</span>}
                   </>
+                )}
+                {size !== null && (
+                  <span className="rp-size rp-faint" title={size.long}>
+                    {size.short}
+                  </span>
                 )}
               </span>
             </>

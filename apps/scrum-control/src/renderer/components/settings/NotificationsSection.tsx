@@ -3,6 +3,7 @@
 import { SCRUM_NOTIFICATION_KINDS, type ScrumNotificationKind } from '../../../core/scrum/types.ts';
 import { Switch } from '../ui/Switch.tsx';
 import { NumberField, Row, Section, type SectionProps } from './shared.tsx';
+import { isMac } from '../../lib/platform.ts';
 
 /** What each scrum notification toggle is called (CONCEPT section 8). */
 const SCRUM_NOTIFICATION_LABEL: Record<ScrumNotificationKind, string> = {
@@ -22,7 +23,7 @@ export function NotificationsSection({ settings, apply }: SectionProps): React.J
     void apply({ ...settings, notifications: { ...notifications, ...patch } });
 
   return (
-    <Section id="notifications" title="Notifications" lead="Windows toasts for sessions and for sprint events. Clicking one brings the project's VS Code window forward.">
+    <Section id="notifications" title="Notifications" lead={`${isMac ? 'Notifications' : 'Windows toasts'} for sessions and for sprint events. Clicking one brings the project's window forward.`}>
       <Row label="Notifications" hint="The master switch for every toast below.">
         <Switch label="Notifications" checked={notifications.enabled} onChange={(checked) => setNotifications({ enabled: checked })} />
       </Row>

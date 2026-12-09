@@ -20,6 +20,10 @@ describe('folderUriToPath', () => {
     expect(folderUriToPath('vscode-remote://wsl%2Bubuntu/home/u/proj')).toBe('\\\\wsl.localhost\\ubuntu\\home\\u\\proj');
     expect(folderUriToPath('vscode-remote://ssh-remote%2Bbox/home/u')).toBeNull();
     expect(folderUriToPath('untitled:Untitled-1')).toBeNull();
+    // macOS and Linux: no drive, the path as it is.
+    expect(folderUriToPath('file:///Users/u/dev/My%20App/')).toBe('/Users/u/dev/My App');
+    expect(folderUriToPath('file:///')).toBeNull();
+    expect(folderUriToPath('file://server/share/x')).toBeNull();
     expect(folderUriToPath('file:///c%3A/bad%E0%A4')).toBeNull();
   });
 });

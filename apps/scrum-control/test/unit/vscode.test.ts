@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ shell: { openExternal: vi.fn() } }));
 
-const { codeExeCandidates, launchVsCode, vsCodeArgs, vsCodeUrl } = await import('../../src/main/vscode.ts');
+const { MAC_CODE_BUNDLE_IDS, codeExeCandidates, launchVsCode, macOpenArgs, vsCodeArgs, vsCodeUrl } = await import('../../src/main/vscode.ts');
 
 const env = {
   LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local',
@@ -118,6 +118,34 @@ describe('launchVsCode', () => {
       },
     });
     expect(result).toEqual({ ok: false, message: 'VS Code could not be started: no handler' });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('macOS: asks the system for VS Code by bundle id, the next edition when one is missing, then the link', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vscode-launch-'));
+    expect(macOpenArgs('com.microsoft.VSCode', '/Users/me/my shop')).toEqual(['-b', 'com.microsoft.VSCode', '/Users/me/my shop']);
+
+    const first = vi.fn(async () => undefined);
+    const start = vi.fn();
+    expect(await launchVsCode(dir, { platform: 'darwin', open: first, start })).toEqual({ ok: true, message: `Opened ${dir} in VS Code.` });
+    expect(first.mock.calls).toEqual([[['-b', 'com.microsoft.VSCode', dir]]]);
+    // No Windows path is tried on macOS.
+    expect(start).not.toHaveBeenCalled();
+
+    const insidersOnly = vi.fn(async (args: string[]) => {
+      if (args[1] !== 'com.microsoft.VSCodeInsiders') throw new Error('Unable to find application');
+    });
+    expect((await launchVsCode(dir, { platform: 'darwin', open: insidersOnly })).ok).toBe(true);
+    expect(insidersOnly.mock.calls.map(([args]) => args[1])).toEqual(['com.microsoft.VSCode', 'com.microsoft.VSCodeInsiders']);
+
+    const none = vi.fn(async () => {
+      throw new Error('Unable to find application');
+    });
+    const openExternal = vi.fn(async () => undefined);
+    const viaLink = await launchVsCode(dir, { platform: 'darwin', open: none, openExternal });
+    expect(none).toHaveBeenCalledTimes(MAC_CODE_BUNDLE_IDS.length);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(viaLink).toEqual({ ok: true, message: `Asked macOS to open ${dir} in VS Code.` });
     rmSync(dir, { recursive: true, force: true });
   });
 
