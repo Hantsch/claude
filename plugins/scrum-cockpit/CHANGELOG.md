@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 1.5.0 — 2026-12-09
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - The scan now reads a story in full (its sections as structured blocks), the finished stories
   from `done/INDEX.md` (wrapped lines included), the design prototypes of the profile's
   `prototypes-path` with the stories they belong to, and what a project's ai-scrum files weigh.
