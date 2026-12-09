@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 2.9.0 — 2026-12-09
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - **`/solution-architect` evaluates the sprints since its last review.** In an ai-scrum project
   it reads every sprint finished since then — stories done and blocked, the sprint gate's
   minutes and results, the release verdict, the findings that left the review — gives each a
