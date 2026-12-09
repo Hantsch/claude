@@ -1,6 +1,6 @@
 {
   "name": "scrum-control",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Control window for ai-scrum projects, for Windows and macOS: what runs, what needs you, and every project of your development folders",
   "author": "Roland Ebner",

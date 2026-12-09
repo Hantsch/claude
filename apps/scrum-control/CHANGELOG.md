@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.5.0 — 2026-12-09
+
 - **Story page.** A click on a story - in the stories table, in a sprint, or among the finished
   ones, which now unfold with a search - opens the story in the window, under the project's
   head: status, result, progress of criteria and deliverables, and the sections laid out
