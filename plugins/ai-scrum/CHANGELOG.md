@@ -12,6 +12,18 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Design prototypes belong to their story.** New profile key `prototypes-path` (default
+  `docs/prototypes`; `/ai-scrum:setup` adds it without a question) and a `prototypes:` line in
+  the story template. A prototype is a folder of static pages, optionally with a `README.md`
+  record (`title`, `status`, `stories`); `/refine` reads the prototypes a story names before it
+  plans. The requirements README describes the format.
+- **Cleaning up is described.** The requirements README lists what can be removed by hand
+  without losing a count or a number (finished story files, what a finished sprint left beside
+  its `sprint.md`, closed cards, prototypes of finished stories) and what stays. `/refine` and
+  `/build` recognise a finished story by its line in `done/INDEX.md` when its file is gone, and
+  `/release-check` names stories that were cleaned up before the release instead of leaving
+  them out silently.
+
 ## 4.15.0 — 2026-12-08
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

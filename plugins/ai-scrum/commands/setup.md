@@ -285,6 +285,12 @@ Cover, in this order of importance:
    template): what waits on the user — a decision, a manual check, a merge — is one small file
    there. A profile without the key gets `docs/asks` without a question, named in the report
    among the added keys — it is a folder name, not a decision. An existing value is kept.
+7. **`prototypes-path`** — not asked either. It is where design prototypes live, one folder of
+   static pages each, named in their story's `prototypes:` line. If the survey finds a folder
+   that already holds them (`docs/prototypes`, `docs/design/prototypes`, `design/prototypes`),
+   that path is the value; otherwise `docs/prototypes`. A profile without the key gets it
+   without a question, named in the report among the added keys. Setup creates no folder for
+   it: the first prototype does.
 
 On an update, ask only about entries that are missing, placeholders, or contradicted by
 the survey. If a profile is complete and matches the survey, skip the interview entirely

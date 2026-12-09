@@ -118,6 +118,7 @@ roadmap-path: docs/ROADMAP.md
 concepts-path: docs/concepts
 systems-path: docs/systems
 asks-path: docs/asks <!-- the cards: one small file per thing that waits on you (a decision, a check, a merge); a profile without this key uses docs/asks -->
+prototypes-path: docs/prototypes <!-- design prototypes: one folder of static pages per prototype, named in its story's `prototypes:` line; a profile without this key uses docs/prototypes -->
 story-id-format: NNN <!-- three digits + slug, e.g. 042-npc-haggling.md -->
 sprint-id-format: SNN <!-- e.g. S07 -->
 

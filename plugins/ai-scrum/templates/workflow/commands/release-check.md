@@ -150,7 +150,11 @@ that did not run and why. The table is the evidence; a verdict without it is not
    `/build` moves the story there; without a tag, `origin/<release-branch>...HEAD`), each one's `Change type:` line in its `## Done` section
    (`/build` writes it): any `feat` → `minor`, else any `fix` / `perf` → `patch`, else `none`; a
    story whose change type is marked breaking (`feat!`) → `major`. Stories without the line
-   (older ones) are left out and counted in the note. Compare with B5:
+   (older ones) are left out and counted in the note. So is a story finished in that range
+   whose file is gone — a `- NNN` line added to `<requirements>/done/INDEX.md` since the tag
+   with no file beside it: it was cleaned up before the release, and the note names it
+   (`<n> finished stories have no file — cleaned up before the release: <ids>`) instead of
+   guessing its change type. Compare with B5:
    - plan below expected (feature stories, patch planned) or a release planned where nothing
      user-facing changed: with `commit-style: conventional` it is
      `NO — bump: plan says <level> (<version>), the stories say <expected> · <the subjects that are wrong>`

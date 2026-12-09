@@ -122,6 +122,13 @@ the suite never started. Once the result is recorded in `sprint.md`, the log is 
 **After the final report the sprint is over.** Nothing of the sprint is still running when you
 read it; a late result that arrives anyway gets one line and changes nothing.
 
+## Cleaning up
+
+A finished sprint's `sprint.md` is its record and stays. What lies beside it in `done/SNN/`
+(progress, review, test plan, logs) can be removed once nobody reads it any more — except in
+the newest finished sprint, whose review `/roadmap check` reads. No command removes it for you;
+the rules for every folder are in the requirements folder's `README.md`, under "Cleaning up".
+
 ## Numbering
 
 Sequential, two digits: `S01`, `S02`, … branch name: `sprint/S01`.

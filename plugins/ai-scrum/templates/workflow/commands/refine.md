@@ -17,7 +17,9 @@ acceptance policy, doc language and the files every agent must read before codin
 If it is missing, stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first.
 
 Below, `<requirements>` means `requirements-path` from the profile, and `<asks>` means
-`asks-path`, the cards folder — a profile without that key uses `docs/asks`.
+`asks-path`, the cards folder — a profile without that key uses `docs/asks`. `<prototypes>`
+means `prototypes-path`, the design prototypes — a profile without that key uses
+`docs/prototypes`.
 
 ## Never use plan mode
 
@@ -56,9 +58,14 @@ cards of its story.
 ## Steps
 
 1. **Load:** open `<requirements>/$1-*.md` (finished stories live in
-   `<requirements>/done/` — if you only find the ID there, say "already done" and stop).
+   `<requirements>/done/` — if you only find the ID there, or only as a `- $1` line in
+   `<requirements>/done/INDEX.md` because its file was cleaned up, say "already done" and stop).
    Also read linked `[[...]]` stories and referenced documents (bug/review reports) as far
-   as the scope needs. **Before planning**, additionally read `CLAUDE.md` and every file
+   as the scope needs. **Design prototypes:** read the ones the story's `prototypes:` line
+   names (`<prototypes>/<name>/`, its `README.md` first, or `<prototypes>/<name>.html`) — they
+   are the look the story builds, and a plan that departs from one says so under
+   `## Decisions (Sprint)`. A prototype in `<prototypes>` that was made for this story and is
+   not named yet goes into that line (`prototypes: none` becomes `prototypes: <name>`). **Before planning**, additionally read `CLAUDE.md` and every file
    listed under `## Context to read before coding` in the profile — a plan that violates a
    guardrail is not a plan.
    **Answered cards first:** for every card in `<asks>` with `story: $1` and

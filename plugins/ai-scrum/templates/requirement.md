@@ -3,6 +3,7 @@ id: 000
 title: <short title>
 status: draft # draft -> ready -> in-progress -> done
 kind: feature # feature | debt — debt counts against the profile's tech-debt-limit
+prototypes: none # design prototypes of this story: their names under the profile's prototypes-path, comma-separated (settings, checkout-flow)
 created: <YYYY-MM-DD>
 ---
 

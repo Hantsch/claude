@@ -54,7 +54,8 @@ deliverable agent.
 Open `<requirements>/$1-*.md`. Status must be **`ready`**.
 - `draft` → stop, say "run `/refine $1` first".
 - `done` → stop, say "already done".
-- Not found → look in `<requirements>/done/$1-*.md`; if it is there, also "already done".
+- Not found → look in `<requirements>/done/$1-*.md`; if it is there, or
+  `<requirements>/done/INDEX.md` has a `- $1` line (its file was cleaned up), also "already done".
 
 Then check coverage — **both halves**:
 

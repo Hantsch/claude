@@ -65,6 +65,7 @@ the same command works in a terminal — see
 | Project **facts** (build/test commands, paths, branch base, acceptance policy) | `.claude/ai-scrum.md` | `/ai-scrum:setup`, editable by hand |
 | Project **rules** (architecture, guardrails, conventions) | `CLAUDE.md` + skills | the project; the commands read them, never write them |
 | What waits on **you** (a decision, a manual check, a merge) | `docs/asks/`, one card each | the commands write them, you answer them |
+| Design **prototypes** of a story (clickable drafts of a screen or flow) | `docs/prototypes/`, one folder of static pages each, named in the story's `prototypes:` line | you; `/refine` reads them before it plans |
 
 Nothing project-specific is baked into a command — that is what makes the same eight files work
 in every repository, and what lets an update replace them wholesale.
@@ -474,6 +475,22 @@ as before, so an existing profile keeps working unchanged. The command lives in 
 rather than in each `## Acceptance Tests` line because the line names the *target* (file, test)
 and the invocation is the harness's — one template, not a hand-written command per story that
 nobody checks.
+
+## Design prototypes and cleaning up
+
+A design prototype belongs to its story: put it in `docs/prototypes/<name>/` (static pages,
+`index.html` first, nothing loaded from a network) and name it in the story's frontmatter,
+`prototypes: <name>`. `/refine` reads it before it plans, and
+[Scrum Control](../../apps/scrum-control/README.md) shows it on the story's page, to click
+through. The folder is the profile's `prototypes-path`.
+
+Finished work is never removed for you. A finished story's file, what a finished sprint left
+beside its `sprint.md`, closed cards and the prototypes of finished stories can go whenever you
+decide: the line in `done/INDEX.md`, the `sprint.md`, the newest closed card and the newest
+finished sprint stay, so every count and every number goes on, and the full text remains in the
+git history. `docs/requirements/README.md` in your project lists exactly what may go; Scrum
+Control shows what the files weigh and moves the chosen history to the bin. Keep the stories of
+a release that is not out yet: `/release-check` reads their change type.
 
 ## Migrating
 

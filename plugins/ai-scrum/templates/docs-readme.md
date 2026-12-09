@@ -16,6 +16,8 @@ docs/
   requirements/             open stories; done/ = finished, done/INDEX.md = history
   sprints/                  sprint planning + review; done/SNN/ = finished
   asks/                     cards: what waits on you, one file each; done/ = closed
+  prototypes/               design prototypes: one folder of static pages each, named in the
+                            `prototypes:` line of the story they belong to
   concepts/                 concept docs for systems NOT (fully) implemented yet
   systems/                  concept docs for systems ALREADY implemented (reference)
 ```
@@ -37,6 +39,9 @@ docs/
   [sprints/done/](sprints/done/). The roadmap never carries this text.
 - **What happened per story** → [requirements/done/INDEX.md](requirements/done/INDEX.md) (one
   line per story), full text next to it. Workflow:
+  [requirements/README.md](requirements/README.md).
+- **What a story is meant to look like** → the design prototypes its `prototypes:` line
+  names, under `prototypes/`. Format, linking and what may be cleaned up:
   [requirements/README.md](requirements/README.md).
 - **How a finished system works** → [systems/](systems/) (reference docs).
 - **What is designed but not built (yet)** → [concepts/](concepts/) — concepts describe the
