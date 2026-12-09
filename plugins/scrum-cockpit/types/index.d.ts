@@ -210,6 +210,140 @@ export type Card = {
   answer: CardAnswer | null
 }
 
+// One block of a story section, its inline markdown kept (code spans, bold, links).
+export type StoryBlock = {
+  // `text`: a paragraph. `item`: a list item. `code`: a fenced block or a table, as written.
+  // `heading`: a `###` line inside the section.
+  kind: 'text' | 'item' | 'code' | 'heading'
+  text: string
+  // An item's nesting, 0 for the top level.
+  depth: number
+  // `- [x]` true, `- [ ]` false; null for an item without a box and for every other kind.
+  isChecked: boolean | null
+  // What an item starts with when it is a criterion or a deliverable: `AC1`, `D2`.
+  label: string | null
+  isOrdered: boolean
+}
+
+export type StorySectionKey =
+  | 'requirement'
+  | 'criteria'
+  | 'questions'
+  | 'decisions'
+  | 'plan'
+  | 'deliverables'
+  | 'hints'
+  | 'tests'
+  | 'done'
+  | 'other'
+
+// One `## ` section of a story file, in file order. Template placeholders and comments are gone,
+// and with them a section that held nothing else.
+export type StorySection = { key: StorySectionKey; title: string; blocks: StoryBlock[] }
+
+export type PrototypePage = {
+  // The file from the project root: `docs/prototypes/settings/a-dense-rows.html`.
+  path: string
+  // Its `<title>`, else the file name without the extension.
+  title: string
+}
+
+// One design prototype of the prototypes folder (the profile's `prototypes-path`): a folder of
+// static pages, a single page, or a document that only describes one.
+export type Prototype = {
+  // The folder or file name under the prototypes folder, without `.html` or `.md`: `settings`.
+  id: string
+  title: string
+  // From the project root: the folder, or the single file.
+  path: string
+  // The page to open first, from the project root; null when it has no page.
+  entry: string | null
+  pages: PrototypePage[]
+  // Its record, from the project root: `README.md` in the folder, or `<id>.md` beside it.
+  doc: string | null
+  // The record's `status:`, as written; null without one.
+  status: string | null
+  // The stories the record names (`stories: [563, 562]`).
+  stories: string[]
+}
+
+// One line of `<requirements>/done/INDEX.md`: `- NNN — title · sprint · result`.
+export type DoneStory = {
+  id: string
+  title: string
+  // Null for `—`.
+  sprint: string | null
+  result: string
+}
+
+// A finished story as the list of them shows it: `hasFile` is false once its file was cleaned up
+// and only the index line is left.
+export type FiledStory = DoneStory & { hasFile: boolean }
+
+// A story in full, for a reader: its frontmatter, its sections as blocks and its prototypes.
+export type StoryDetail = {
+  id: string
+  title: string
+  status: string
+  kind: string
+  created: string | null
+  // The file from the project root; null when only `done/INDEX.md` still knows the story.
+  path: string | null
+  // The file is in `done/`.
+  isFiled: boolean
+  // From the story's line in `done/INDEX.md`; null for a story that is not done.
+  sprint: string | null
+  result: string | null
+  // The criteria and deliverables that have a box (`- [ ]`), and how many of them are ticked.
+  criteriaDone: number
+  criteriaTotal: number
+  deliverablesDone: number
+  deliverablesTotal: number
+  // `Change type:` and `Commit message:` of the `## Done` section.
+  changeType: string | null
+  commit: string | null
+  sections: StorySection[]
+  // The prototypes the story names, and those whose record names the story.
+  prototypes: Prototype[]
+}
+
+// What ai-scrum keeps in a project, by kind: `stories` is the requirements folder, `sprints`
+// the sprints folder, `cards` the cards folder, `prototypes` the prototypes folder.
+export type FootprintKind = 'stories' | 'sprints' | 'cards' | 'prototypes'
+
+export type FootprintGroup = {
+  kind: FootprintKind
+  files: number
+  bytes: number
+  // The part that is history (`Footprint.history`).
+  historyFiles: number
+  historyBytes: number
+}
+
+// One thing a cleanup removes as a whole: the file of a finished story, what a finished sprint
+// left beside its `sprint.md`, a closed card, a prototype whose stories are all done.
+export type FootprintItem = {
+  kind: FootprintKind
+  // `042`, `S12`, `A007`, `settings`.
+  id: string
+  title: string
+  // Files and folders from the project root; removing them removes the item.
+  paths: string[]
+  files: number
+  bytes: number
+  // When its newest file was last written (ms).
+  at: number
+}
+
+// The weight of a project's ai-scrum files, and what of it is history: finished work whose
+// short record stays behind (`done/INDEX.md`, a sprint's `sprint.md`) when the item is removed.
+export type Footprint = {
+  groups: FootprintGroup[]
+  files: number
+  bytes: number
+  history: FootprintItem[]
+}
+
 export type Snapshot = {
   root: string
   hasScrum: boolean
@@ -220,6 +354,8 @@ export type Snapshot = {
   sprints: Sprint[]
   doneSprints: number
   stories: Story[]
+  // Finished stories: the files in `done/`, plus the stories `done/INDEX.md` lists whose file is
+  // gone (cleaned up).
   doneStories: number
   openTopics: string[]
   // The cards outside `done/`, open and answered, by id; and how many `done/` holds.

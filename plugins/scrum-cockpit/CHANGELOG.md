@@ -12,6 +12,12 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- The scan now reads a story in full (its sections as structured blocks), the finished stories
+  from `done/INDEX.md` (wrapped lines included), the design prototypes of the profile's
+  `prototypes-path` with the stories they belong to, and what a project's ai-scrum files weigh.
+  The band and the pane look the same; the count of finished stories now includes stories whose
+  file was cleaned up and that only `done/INDEX.md` still lists.
+
 ## 1.4.0 — 2026-11-03
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

@@ -9,18 +9,28 @@ import {
   isArchitectDue,
   isDebtDue,
   isDone,
+  markdownSections,
   openCards,
+  pageTitle,
   parseAdvice,
   parseAnswer,
   parseBranching,
   parseCard,
+  parseDoneIndex,
   parseReleaseProfile,
   parseReleaseRecord,
   parseReleaseTrail,
   parseRoadmap,
   parseStageProfile,
+  parseStoryDetail,
   parseTrail,
   scan,
+  scanDoneStories,
+  scanFootprint,
+  scanPrototypes,
+  scanStory,
+  storyBlocks,
+  storyPrototypeRefs,
   unplannedMilestones,
   unplannedStories,
   updateHints,
@@ -28,7 +38,7 @@ import {
   withoutCardAnswer,
   withProfileValue,
 } from '../hooks/scan'
-import type { Reader } from '../hooks/scan'
+import type { Reader, TreeReader } from '../hooks/scan'
 
 // A project shaped like a real one: the roadmap's milestone table uses ids
 // like `11.5` and a `#` column, as projects drift from the template.
@@ -1266,4 +1276,350 @@ test('an answer is written into the card: the status, the lines under Answer, an
   )
   // No frontmatter: no card.
   expect(withCardAnswer('# T\n\n## Answer\n', ['Done'])).toBeNull()
+})
+
+// --- A story in full, the prototypes, and the weight of the ai-scrum files ---
+
+// A project given as a flat map of files: the reader lists folders and walks trees from it.
+function memoryProject(files: Record<string, string>, mtimes: Record<string, number> = {}): TreeReader {
+  const paths = Object.keys(files)
+  return {
+    configDir: null,
+    read: async path => files[path] ?? null,
+    list: async dir => {
+      const seen = new Map<string, boolean>()
+      for (const path of paths) {
+        if (!path.startsWith(`${dir}/`)) continue
+        const rest = path.slice(dir.length + 1)
+        const name = rest.split('/')[0] ?? ''
+        seen.set(name, rest.includes('/'))
+      }
+      return [...seen].map(([name, isDir]) => ({ name, isDir }))
+    },
+    tree: async dir =>
+      paths
+        .filter(path => path.startsWith(`${dir}/`))
+        .map(path => ({ path: path.slice(dir.length + 1), bytes: (files[path] ?? '').length, mtimeMs: mtimes[path] ?? 0 })),
+  }
+}
+
+const FULL_STORY = [
+  '---',
+  'id: 042',
+  'title: Dense settings rows',
+  'status: in-progress',
+  'kind: feature',
+  'created: 2026-11-02',
+  'prototypes: settings',
+  '---',
+  '',
+  '## Requirement',
+  '',
+  'The settings page shows one row per option,',
+  'hard-wrapped in the file.',
+  '',
+  'See [the prototype](../prototypes/settings/a-dense-rows.html) and `docs/prototypes/inbox/index.html`.',
+  '',
+  '## Acceptance Criteria',
+  '',
+  '<!-- Each criterion is observable. -->',
+  '- [x] **AC1** — every option is one row',
+  '- [ ] **AC2** — a row never wraps',
+  '      below 900 px',
+  '- [ ] **AC3** — <what the owner sees>',
+  '',
+  '## Open Questions',
+  '',
+  '<Leave empty. /refine fills this',
+  'when something is unclear.>',
+  '',
+  '## Decisions (Sprint)',
+  '',
+  '1. Rows, not cards.',
+  '',
+  '## Plan',
+  '',
+  '### Approach',
+  '',
+  'Reuse the list component.',
+  '',
+  '```ts',
+  'const rows = options.map(toRow)',
+  '## not a heading',
+  '```',
+  '',
+  '| File | Change |',
+  '| --- | --- |',
+  '| rows.tsx | new |',
+  '',
+  '## Deliverables',
+  '',
+  '- [x] **D1 — The row component.** One file.',
+  '  - renders a label',
+  '  - renders a control',
+  '- [ ] D2 — the page uses it',
+  '',
+  '## Acceptance Tests',
+  '',
+  '- AC1 → unit `rows.test.ts` › "one row per option"',
+  '- AC2 -> e2e settings.spec.ts',
+  '',
+  '## Done',
+  '',
+  'Rows shipped.',
+  'Change type: feat',
+  'Commit message: `feat(settings): dense rows`',
+  '',
+].join('\n')
+
+test('a story in full: its sections as blocks, labels and boxes, the counts, and what the template left empty is gone', () => {
+  const story = parseStoryDetail('docs/requirements/042-dense-rows.md', FULL_STORY)
+  expect(story).toMatchObject({
+    id: '042',
+    title: 'Dense settings rows',
+    status: 'in-progress',
+    kind: 'feature',
+    created: '2026-11-02',
+    path: 'docs/requirements/042-dense-rows.md',
+    criteriaDone: 1,
+    criteriaTotal: 2,
+    deliverablesDone: 1,
+    deliverablesTotal: 2,
+    changeType: 'feat',
+    commit: 'feat(settings): dense rows',
+  })
+  // The placeholder-only section is gone; the others keep their order and get a key.
+  expect(story.sections.map(s => s.key)).toEqual(['requirement', 'criteria', 'decisions', 'plan', 'deliverables', 'tests', 'done'])
+  const blocks = (key: string) => story.sections.find(s => s.key === key)?.blocks ?? []
+
+  // Hard-wrapped lines are one paragraph; a second paragraph is a second block.
+  expect(blocks('requirement').map(b => b.text)).toEqual([
+    'The settings page shows one row per option, hard-wrapped in the file.',
+    'See [the prototype](../prototypes/settings/a-dense-rows.html) and `docs/prototypes/inbox/index.html`.',
+  ])
+  // The comment and the unfilled criterion are dropped; a wrapped item is one item.
+  expect(blocks('criteria')).toEqual([
+    { kind: 'item', text: 'every option is one row', depth: 0, isChecked: true, label: 'AC1', isOrdered: false },
+    { kind: 'item', text: 'a row never wraps below 900 px', depth: 0, isChecked: false, label: 'AC2', isOrdered: false },
+  ])
+  expect(blocks('decisions')).toEqual([
+    { kind: 'item', text: 'Rows, not cards.', depth: 0, isChecked: null, label: null, isOrdered: true },
+  ])
+  // A heading inside a section, a fence (whose `## ` line is no section) and a table as written.
+  expect(blocks('plan').map(b => [b.kind, b.text])).toEqual([
+    ['heading', 'Approach'],
+    ['text', 'Reuse the list component.'],
+    ['code', 'const rows = options.map(toRow)\n## not a heading'],
+    ['code', '| File | Change |\n| --- | --- |\n| rows.tsx | new |'],
+  ])
+  // A label inside the bold stays outside the text; nested points keep their depth.
+  expect(blocks('deliverables').map(b => [b.label, b.depth, b.isChecked, b.text])).toEqual([
+    ['D1', 0, true, '**The row component.** One file.'],
+    [null, 1, null, 'renders a label'],
+    [null, 1, null, 'renders a control'],
+    ['D2', 0, false, 'the page uses it'],
+  ])
+  expect(blocks('tests').map(b => [b.label, b.text])).toEqual([
+    ['AC1', 'unit `rows.test.ts` › "one row per option"'],
+    ['AC2', 'e2e settings.spec.ts'],
+  ])
+  // A `Key: value` line is a line of its own although no empty line sets it apart.
+  expect(blocks('done').map(b => b.text)).toEqual(['Rows shipped.', 'Change type: feat', 'Commit message: `feat(settings): dense rows`'])
+
+  // Deliverables without boxes have no figure: nothing says which of them is done.
+  const plain = parseStoryDetail('docs/requirements/7-x.md', '## Deliverables\n\n- **D1 — one.**\n  - a part\n- **D2 — two.**\n')
+  expect(plain).toMatchObject({ id: '7', title: '7-x', status: 'draft', deliverablesDone: 0, deliverablesTotal: 0, created: null })
+  expect(plain.sections[0]?.blocks.map(b => [b.label, b.depth])).toEqual([['D1', 0], [null, 1], ['D2', 0]])
+
+  // Deliverables written as paragraphs: the bold line is the deliverable, the `Key: value`
+  // lines under it are its points, and a wrapped line continues the point above it.
+  const paragraphs = storyBlocks([
+    '**D1 — the carousel is a state machine.**',
+    'New: `carousel.ts`.',
+    'Accepted when: it wraps',
+    'and clamps.',
+    '',
+    '**D2 — templates.** One file.',
+    '',
+    'A closing remark.',
+  ])
+  expect(paragraphs.map(b => [b.kind, b.label, b.depth, b.text])).toEqual([
+    ['item', 'D1', 0, '**the carousel is a state machine.**'],
+    ['item', null, 1, 'New: `carousel.ts`.'],
+    ['item', null, 1, 'Accepted when: it wraps and clamps.'],
+    ['item', 'D2', 0, '**templates.** One file.'],
+    ['text', null, 0, 'A closing remark.'],
+  ])
+
+  // A record's text before its first section is a section without a title; its `# ` line is the title, not text.
+  expect(markdownSections('---\ntopic: x\n---\n\n# Settings\n\nWhy this exists.\n\n## Screens\n\n- one\n').map(s => [s.title, s.blocks.length])).toEqual([
+    ['', 1],
+    ['Screens', 1],
+  ])
+  expect(storyBlocks(['- [ ] D1 — <smallest useful', '  step>', '- [ ] real'])).toMatchObject([{ text: 'real' }])
+})
+
+test('the done index: its lines, and the finished stories with whether their file is still there', async () => {
+  const index = [
+    '# Done',
+    '',
+    '- 040 — Export · S09 · CSV export works for every list.',
+    '- 041 — [Import](041-import.md) · — · Imports the same format.',
+    '- 039 Old line without parts',
+    'not a line',
+  ].join('\n')
+  expect(parseDoneIndex(`${index}\n`)).toEqual([
+    { id: '040', title: 'Export', sprint: 'S09', result: 'CSV export works for every list.' },
+    { id: '041', title: 'Import', sprint: null, result: 'Imports the same format.' },
+    { id: '039', title: 'Old line without parts', sprint: null, result: '' },
+  ])
+  expect(parseDoneIndex(null)).toEqual([])
+  // Dashes instead of the dots, as some projects write it.
+  expect(parseDoneIndex('- 021 - Quay layout - S09 - ok\n- 022 - A - B title')).toEqual([
+    { id: '021', title: 'Quay layout', sprint: 'S09', result: 'ok' },
+    { id: '022', title: 'A - B title', sprint: null, result: '' },
+  ])
+  // A wrapped line is one line; text that is not indented under a story belongs to none.
+  expect(
+    parseDoneIndex('# Story history\nFormat text\n  indented, but under no story\n- 050 — Wrap · S10 · First half,\n  second half\n  and the end.\n\n  loose\n- 051 — Next · — · ok'),
+  ).toEqual([
+    { id: '050', title: 'Wrap', sprint: 'S10', result: 'First half, second half and the end.' },
+    { id: '051', title: 'Next', sprint: null, result: 'ok' },
+  ])
+
+  const r = memoryProject({
+    '/p/docs/requirements/done/INDEX.md': index,
+    '/p/docs/requirements/done/041-import.md': '---\nid: 041\n---\n',
+    '/p/docs/requirements/done/038-never-indexed.md': '---\nid: 038\n---\n',
+    '/p/docs/requirements/done/038-same-number.md': '---\nid: 038\n---\n',
+    '/p/docs/requirements/050-open.md': '---\nid: 050\ntitle: Open\n---\n',
+  })
+  // Newest first; a file the index does not list is named by its slug.
+  expect(await scanDoneStories(r, '/p')).toEqual([
+    { id: '041', title: 'Import', sprint: null, result: 'Imports the same format.', hasFile: true },
+    { id: '040', title: 'Export', sprint: 'S09', result: 'CSV export works for every list.', hasFile: false },
+    { id: '039', title: 'Old line without parts', sprint: null, result: '', hasFile: false },
+    { id: '038', title: 'never indexed', sprint: null, result: '', hasFile: true },
+    { id: '038', title: 'same number', sprint: null, result: '', hasFile: true },
+  ])
+  // The count of finished stories covers both: every file, and a cleaned-up story by its line.
+  expect((await scan(r, '/p', 0)).doneStories).toBe(5)
+  // A line the index repeats is one story.
+  const twice = memoryProject({ '/p/docs/requirements/done/INDEX.md': '- 7 — A · — · x\n- 007 — A again · — · y\n' })
+  expect((await scanDoneStories(twice, '/p')).map(s => s.title)).toEqual(['A'])
+  expect((await scan(twice, '/p', 0)).doneStories).toBe(1)
+})
+
+const PROTO_PROJECT: Record<string, string> = {
+  '/p/.claude/ai-scrum.md': 'requirements-path: docs/requirements\nprototypes-path: design/prototypes\n',
+  '/p/docs/requirements/042-dense-rows.md': FULL_STORY.replace(/docs\/prototypes\/inbox/g, 'design/prototypes/inbox').replace(
+    '../prototypes/settings',
+    '../../design/prototypes/settings',
+  ),
+  '/p/docs/requirements/043-other.md': '---\nid: 043\ntitle: Other\nstatus: draft\n---\n\n## Requirement\n\nNothing linked.\n',
+  '/p/docs/requirements/done/INDEX.md': '- 030 — Wizard · S05 · The wizard has three steps.\n- 031 — Gone · S05 · Removed.\n',
+  '/p/docs/requirements/done/030-wizard.md': '---\nid: 030\ntitle: Wizard\nstatus: done\nprototypes: wizard\n---\n',
+  '/p/design/prototypes/settings/index.html': '<html><head><title>Settings  overview</title></head></html>',
+  '/p/design/prototypes/settings/a-dense-rows.html': '<html><body>no title</body></html>',
+  '/p/design/prototypes/settings/_x.css': 'body{}',
+  '/p/design/prototypes/settings/README.md': '---\nstatus: flow-approved\nstories: [42, 99]\n---\n\n# Settings rows\n\nTwo variants.\n',
+  '/p/design/prototypes/inbox/index.html': '<title>Inbox</title>',
+  '/p/design/prototypes/wizard.html': '<title>Wizard</title>',
+  '/p/design/prototypes/2026-11-01-onboarding.md': '---\ntopic: onboarding\nstatus: approved\nstories: [43]\n---\n\n# Onboarding flow\n',
+  '/p/design/prototypes/notes.md': 'A loose note without frontmatter.',
+  '/p/design/prototypes/_shared/base.css': 'body{}',
+  '/p/design/prototypes/captures/shot.png': 'png',
+}
+
+test('prototypes: a folder of pages, a single page, a record without pages; a story finds its own by name, by path and by the record', async () => {
+  const r = memoryProject(PROTO_PROJECT)
+  const all = await scanPrototypes(r, '/p')
+  expect(all.map(p => [p.id, p.title, p.entry, p.pages.length, p.doc, p.status, p.stories])).toEqual([
+    ['2026-11-01-onboarding', 'Onboarding flow', null, 0, 'design/prototypes/2026-11-01-onboarding.md', 'approved', ['43']],
+    ['inbox', 'inbox', 'design/prototypes/inbox/index.html', 1, null, null, []],
+    ['settings', 'Settings rows', 'design/prototypes/settings/index.html', 2, 'design/prototypes/settings/README.md', 'flow-approved', ['42', '99']],
+    ['wizard', 'wizard', 'design/prototypes/wizard.html', 1, null, null, []],
+  ])
+  // `index.html` is the entry; shared files (`_x.css`) are no pages.
+  expect(all[2]?.pages.map(p => p.path)).toEqual(['design/prototypes/settings/index.html', 'design/prototypes/settings/a-dense-rows.html'])
+
+  expect(storyPrototypeRefs(PROTO_PROJECT['/p/docs/requirements/042-dense-rows.md'] ?? '', 'design/prototypes')).toEqual(['settings', 'inbox'])
+  expect(storyPrototypeRefs('---\nprototypes: [docs/prototypes/a/index.html, b.html], none\n---\n', 'docs/prototypes')).toEqual(['a', 'b'])
+  expect(storyPrototypeRefs('no link, and myprototypes/x is another folder', 'docs/prototypes')).toEqual([])
+
+  // The open story: named in its frontmatter and its text; the pages carry their real titles.
+  const story = await scanStory(r, '/p', '42')
+  expect(story).toMatchObject({ id: '042', path: 'docs/requirements/042-dense-rows.md', isFiled: false, sprint: null })
+  expect(story?.prototypes.map(p => p.id)).toEqual(['inbox', 'settings'])
+  expect(story?.prototypes[1]?.pages.map(p => p.title)).toEqual(['Settings overview', 'a-dense-rows'])
+  // Linked only by the prototype's record.
+  expect((await scanStory(r, '/p', '043'))?.prototypes.map(p => p.id)).toEqual(['2026-11-01-onboarding'])
+  // A finished story with its file, with its line of the index.
+  expect(await scanStory(r, '/p', '030')).toMatchObject({ isFiled: true, sprint: 'S05', result: 'The wizard has three steps.', prototypes: [{ id: 'wizard' }] })
+  // Cleaned up: the index line is what is left.
+  expect(await scanStory(r, '/p', '031')).toMatchObject({ id: '031', title: 'Gone', status: 'done', path: null, isFiled: true, sections: [], result: 'Removed.' })
+  expect(await scanStory(r, '/p', '999')).toBeNull()
+  expect(pageTitle('<TITLE lang="en">A\n B</TITLE>')).toBe('A B')
+  expect(pageTitle('<p>none</p>')).toBeNull()
+})
+
+test('the footprint: what the folders weigh, and what of it is history that a cleanup may remove', async () => {
+  const files: Record<string, string> = {
+    ...PROTO_PROJECT,
+    '/p/.claude/ai-scrum.md': 'prototypes-path: design/prototypes\n',
+    '/p/docs/requirements/done/029-unlisted.md': 'not in the index',
+    '/p/docs/sprints/S07/sprint.md': 'running',
+    '/p/docs/sprints/done/S05/sprint.md': '12345',
+    '/p/docs/sprints/done/S05/progress.md': '1234567',
+    '/p/docs/sprints/done/S05/logs/gate.log': '123',
+    '/p/docs/sprints/done/S04/review.md': 'no sprint.md here',
+    '/p/docs/sprints/done/S06/sprint.md': 'the newest',
+    '/p/docs/sprints/done/S06/review.md': 'read by /roadmap',
+    '/p/docs/asks/A004-open.md': 'open',
+    '/p/docs/asks/done/A001-first.md': '12',
+    '/p/docs/asks/done/A003-last-one.md': '1234',
+  }
+  const at = { '/p/docs/sprints/done/S05/progress.md': 50, '/p/docs/sprints/done/S05/logs/gate.log': 70, '/p/docs/requirements/done/030-wizard.md': 30 }
+  const footprint = await scanFootprint(memoryProject(files, at), '/p')
+
+  expect(footprint.groups.map(g => [g.kind, g.files, g.historyFiles])).toEqual([
+    ['stories', 5, 1],
+    ['sprints', 7, 2],
+    ['cards', 3, 1],
+    ['prototypes', 10, 1],
+  ])
+  expect(footprint.files).toBe(25)
+  expect(footprint.bytes).toBe(Object.entries(files).filter(([path]) => path !== '/p/.claude/ai-scrum.md').reduce((sum, [, text]) => sum + text.length, 0))
+
+  expect(footprint.history.map(item => [item.kind, item.id, item.paths, item.files, item.at])).toEqual([
+    // A finished story the index lists; the one it does not list stays, its line would be missing.
+    ['stories', '030', ['docs/requirements/done/030-wizard.md'], 1, 30],
+    // Everything of a finished sprint but its sprint.md, a folder as one path; a sprint without
+    // sprint.md is left alone, and so is the newest finished one: `/roadmap` reads its review.
+    ['sprints', 'S05', ['docs/sprints/done/S05/progress.md', 'docs/sprints/done/S05/logs'], 2, 70],
+    // The closed card with the highest id stays: the next card is numbered above it.
+    ['cards', 'A001', ['docs/asks/done/A001-first.md'], 1, 0],
+    // `wizard` belongs to a finished story only. `settings` and `inbox` have an open story, the
+    // onboarding record too, so they stay.
+    ['prototypes', 'wizard', ['design/prototypes/wizard.html'], 1, 0],
+  ])
+  expect(footprint.history[1]?.bytes).toBe(10)
+  expect(footprint.history[0]?.title).toBe('Wizard')
+  expect(footprint.history[2]?.title).toBe('first')
+
+  // A stopped prototype is history whatever it is linked to, with its record beside it.
+  const stopped = await scanFootprint(
+    memoryProject({
+      '/p/docs/requirements/050-open.md': '---\nid: 050\nprototypes: old\n---\n',
+      '/p/docs/prototypes/old/index.html': '<title>Old</title>',
+      '/p/docs/prototypes/old.md': '---\nstatus: stopped\n---\n',
+    }),
+    '/p',
+  )
+  expect(stopped.history).toMatchObject([{ kind: 'prototypes', id: 'old', paths: ['docs/prototypes/old', 'docs/prototypes/old.md'], files: 2 }])
+
+  // Nothing there: four empty groups, nothing to remove.
+  const empty = await scanFootprint(memoryProject({}), '/p')
+  expect(empty).toMatchObject({ files: 0, bytes: 0, history: [] })
+  expect(empty.groups).toHaveLength(4)
 })

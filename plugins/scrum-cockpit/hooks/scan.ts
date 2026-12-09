@@ -3,8 +3,16 @@ import type {
   Card,
   CardAnswer,
   CardOption,
+  DoneStory,
+  FiledStory,
+  Footprint,
+  FootprintGroup,
+  FootprintItem,
+  FootprintKind,
   Launch,
   Milestone,
+  Prototype,
+  PrototypePage,
   ReleaseProfile,
   ReleaseRecord,
   ReleaseState,
@@ -15,6 +23,10 @@ import type {
   SprintStory,
   StageAdvice,
   Story,
+  StoryBlock,
+  StoryDetail,
+  StorySection,
+  StorySectionKey,
   VersionCheck,
 } from '../types'
 
@@ -727,7 +739,8 @@ async function localBranches(r: Reader, root: string): Promise<string[]> {
   return [...out].sort()
 }
 
-async function profilePaths(r: Reader, root: string) {
+// Where the project keeps ai-scrum's files, from its profile; the defaults without a key.
+export async function scrumPaths(r: Reader, root: string) {
   const profile = (await r.read(`${root}/.claude/ai-scrum.md`)) ?? ''
   const value = (key: string, fallback: string) => {
     const m = new RegExp(`^${key}:\\s*(\\S+)`, 'm').exec(profile)
@@ -740,6 +753,8 @@ async function profilePaths(r: Reader, root: string) {
     architecture: value('architecture-path', 'docs/architecture'),
     // A profile from before the cards has no `asks-path`; ai-scrum then uses `docs/asks` too.
     asks: value('asks-path', 'docs/asks'),
+    // The design prototypes; a profile without the key uses `docs/prototypes`.
+    prototypes: value('prototypes-path', 'docs/prototypes'),
   }
 }
 
@@ -748,7 +763,7 @@ const sameStory = (a: string, b: string) =>
   a === b || (/^\d+$/.test(a) && /^\d+$/.test(b) && Number(a) === Number(b))
 
 export async function scan(r: Reader, root: string, now: number): Promise<Snapshot> {
-  const paths = await profilePaths(r, root)
+  const paths = await scrumPaths(r, root)
   const roadmapText = await r.read(paths.roadmap)
   const roadmap = roadmapText === null ? null : parseRoadmap(roadmapText)
 
@@ -778,7 +793,13 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
   const doneStoryFiles = (await r.list(`${paths.requirements}/done`)).filter(
     f => !f.isDir && /^\d+.*\.md$/.test(f.name),
   )
-  const doneStories = doneStoryFiles.length
+  // A finished story whose file was cleaned up still has its line in the index.
+  const doneIndexText = await r.read(`${paths.requirements}/done/INDEX.md`)
+  const doneLines = parseDoneIndex(doneIndexText)
+  const doneFileIds = doneStoryFiles.map(f => /^\d+/.exec(f.name)?.[0] ?? '')
+  const doneStories =
+    doneStoryFiles.length +
+    new Set(doneLines.filter(s => !doneFileIds.some(id => sameStory(id, s.id))).map(s => Number(s.id))).size
 
   // The cards: what waits on the user, one file each. A closed card is in `done/`; one a command
   // closed and did not move counts with them.
@@ -803,7 +824,8 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
       const open = stories.find(s => sameStory(s.id, id))
       const done = doneStoryFiles.find(f => sameStory(/^\d+/.exec(f.name)?.[0] ?? '', id))
       const text = open !== undefined || done === undefined ? null : await r.read(`${paths.requirements}/done/${done.name}`)
-      storyTitles.set(id, open?.title ?? (done === undefined || text === null ? null : parseStory(done.name, text).title))
+      const filed = done === undefined || text === null ? null : parseStory(done.name, text).title
+      storyTitles.set(id, open?.title ?? filed ?? doneLines.find(s => sameStory(s.id, id))?.title ?? null)
     }
     card.storyTitle = storyTitles.get(id) ?? null
   }
@@ -844,7 +866,7 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
   const debtStories = stories.filter(s => s.kind === 'debt' && s.status !== 'done').map(s => s.id)
 
   // The solution-architect review: stories done since the newest one, by the INDEX count it noted.
-  const doneIndex = indexCount(await r.read(`${paths.requirements}/done/INDEX.md`))
+  const doneIndex = indexCount(doneIndexText)
   const reviews = (await r.list(paths.architecture))
     .filter(f => !f.isDir && REVIEW_FILE.test(f.name))
     .map(f => f.name)
@@ -1017,4 +1039,550 @@ export const launchLabel = (snap: Snapshot, name: string) => {
   const l = snap.launch[name]
   if (l === undefined || l.model === null) return ''
   return l.effort === null ? l.model : `${l.model}/${l.effort}`
+}
+
+// --- A story in full, the prototypes, and what the project's ai-scrum files weigh ---
+
+const STORY_FILE = /^\d+.*\.md$/
+
+const SECTION_KEYS: [RegExp, StorySectionKey][] = [
+  [/^Requirement/i, 'requirement'],
+  [/^Acceptance Criteria/i, 'criteria'],
+  [/^Open Questions/i, 'questions'],
+  [/^Decisions/i, 'decisions'],
+  [/^Plan\b/i, 'plan'],
+  [/^Deliverables/i, 'deliverables'],
+  [/^Model Hints/i, 'hints'],
+  // Stories from before the test mapping carry `Test Plan (manual acceptance)` in its place.
+  [/^(Acceptance Tests|Test Plan)/i, 'tests'],
+  [/^Done\b/i, 'done'],
+]
+
+const sectionKey = (title: string): StorySectionKey => SECTION_KEYS.find(([re]) => re.test(title))?.[1] ?? 'other'
+
+const STORY_ITEM = /^(\s*)(?:[-*+]|(\d+)[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/
+// `Change type: feat`, `Verification (narrow gate): …`: a line of its own although no empty
+// line sets it apart.
+const KEY_LINE = /^[A-Z][\w ()/-]{0,28}:(\s|$)/
+
+// The label an item starts with: `**AC1** — text`, `AC1 → test`, `**D1 — title.** more`.
+function labelled(text: string): { label: string | null; text: string } {
+  const alone = /^\*\*((?:AC|D)\d+)\*\*\s*(?:->|[—–:→-])?\s*/.exec(text)
+  if (alone !== null) return { label: alone[1] ?? null, text: text.slice(alone[0].length) }
+  const led = /^(\*\*)?((?:AC|D)\d+)\s*(?:->|[—–:→]|-(?=\s))\s*/.exec(text)
+  if (led === null) return { label: null, text }
+  // The bold that opened before the label closes after the title: it stays around the title.
+  return { label: led[2] ?? null, text: `${led[1] ?? ''}${text.slice(led[0].length)}` }
+}
+
+// A section's text as blocks for a reader: paragraphs (hard-wrapped lines joined), list items
+// with their nesting, box and label, code blocks and tables as written, `###` lines. Comments
+// and the template's placeholders (`<Leave empty. …>`, also over several lines) are dropped.
+export function storyBlocks(body: string[]): StoryBlock[] {
+  const out: StoryBlock[] = []
+  const plain = (kind: StoryBlock['kind'], text: string): StoryBlock => ({
+    kind,
+    text,
+    depth: 0,
+    isChecked: null,
+    label: null,
+    isOrdered: false,
+  })
+  // The paragraph or item a hard-wrapped line continues.
+  let open: StoryBlock | null = null
+  // The open item is a paragraph that names a deliverable or a criterion (`**D1 — title.**`):
+  // the `Key: value` lines right under it are its points.
+  let isTitled = false
+  let fence: string[] | null = null
+  let rows: string[] | null = null
+  // Inside a comment or a placeholder: what ends it.
+  let skipTo: '-->' | '>' | null = null
+  let indents: number[] = []
+  for (const raw of body) {
+    const l = raw.trim()
+    if (fence !== null) {
+      if (l.startsWith('```')) {
+        out.push(plain('code', fence.join('\n')))
+        fence = null
+      } else fence.push(raw.replace(/\s+$/, ''))
+      continue
+    }
+    if (skipTo !== null) {
+      if (skipTo === '>' ? l.endsWith('>') : l.includes(skipTo)) skipTo = null
+      continue
+    }
+    if (l.startsWith('|')) {
+      open = null
+      rows = [...(rows ?? []), l]
+      continue
+    }
+    if (rows !== null) {
+      out.push(plain('code', rows.join('\n')))
+      rows = null
+    }
+    if (l.startsWith('<!--')) {
+      open = null
+      if (!l.includes('-->')) skipTo = '-->'
+      continue
+    }
+    if (open === null && /^<[A-Za-z]/.test(l)) {
+      if (!l.endsWith('>')) skipTo = '>'
+      continue
+    }
+    if (l.startsWith('```')) {
+      open = null
+      fence = []
+      continue
+    }
+    if (l === '') {
+      open = null
+      isTitled = false
+      continue
+    }
+    const heading = /^#{3,}\s+(.*)$/.exec(l)
+    if (heading !== null) {
+      open = null
+      isTitled = false
+      indents = []
+      out.push(plain('heading', heading[1] ?? ''))
+      continue
+    }
+    const item = STORY_ITEM.exec(raw)
+    if (item !== null) {
+      isTitled = false
+      const indent = (item[1] ?? '').replace(/\t/g, '    ').length
+      while (indents.length > 0 && (indents[indents.length - 1] ?? 0) >= indent) indents.pop()
+      const depth = Math.min(indents.length, 3)
+      indents.push(indent)
+      const { label, text } = labelled((item[4] ?? '').trim())
+      // An unfilled template line: `- [ ] D1 — <smallest useful …>`, `- [ ] **AC2** — ...`.
+      if (text.startsWith('<') || text === '...' || text === '…') {
+        open = null
+        if (text.startsWith('<') && !text.endsWith('>')) skipTo = '>'
+        continue
+      }
+      open = {
+        kind: 'item',
+        text,
+        depth,
+        isChecked: item[3] === undefined ? null : item[3] !== ' ',
+        label,
+        isOrdered: item[2] !== undefined,
+      }
+      out.push(open)
+      continue
+    }
+    const isKeyLine = raw === l && KEY_LINE.test(l)
+    if (open !== null && !isKeyLine) {
+      open.text += ` ${l}`
+      continue
+    }
+    if (open !== null && isTitled) {
+      open = { ...plain('item', l), depth: 1 }
+      out.push(open)
+      continue
+    }
+    indents = []
+    // A paragraph that opens with a bold label is the deliverable or criterion itself.
+    const titled: ReturnType<typeof labelled> | null = open === null && l.startsWith('**') ? labelled(l) : null
+    isTitled = titled !== null && titled.label !== null
+    open = titled !== null && titled.label !== null ? { ...plain('item', titled.text), label: titled.label } : plain('text', l)
+    out.push(open)
+  }
+  if (fence !== null) out.push(plain('code', fence.join('\n')))
+  if (rows !== null) out.push(plain('code', rows.join('\n')))
+  return out
+}
+
+// A markdown file's `## ` sections as blocks, in file order, the frontmatter and the `# ` title
+// left out. What stands before the first `## ` is a section without a title. A section that
+// says nothing (empty, or only the template's placeholder) is left out.
+export function markdownSections(text: string): StorySection[] {
+  const all = lines(text)
+  const end = all[0]?.trim() === '---' ? all.findIndex((l, i) => i > 0 && l.trim() === '---') : -1
+  const raw: { title: string; body: string[] }[] = [{ title: '', body: [] }]
+  let isFenced = false
+  for (const l of all.slice(end + 1)) {
+    if (/^\s*```/.test(l)) isFenced = !isFenced
+    if (!isFenced && /^##\s/.test(l)) raw.push({ title: l.replace(/^##\s+/, '').trim(), body: [] })
+    else if (isFenced || !/^#\s/.test(l)) raw[raw.length - 1]?.body.push(l)
+  }
+  return raw
+    .map(s => ({ key: s.title === '' ? ('other' as const) : sectionKey(s.title), title: s.title, blocks: storyBlocks(s.body) }))
+    .filter(s => s.blocks.length > 0)
+}
+
+// One story file as a reader wants it: the frontmatter, every `## ` section as blocks, and the
+// counts of its criteria and deliverables. `path` is the file from the project root. The
+// prototypes and the `done/INDEX.md` line are `scanStory`'s to add.
+export function parseStoryDetail(path: string, text: string): StoryDetail {
+  const fileName = path.slice(path.lastIndexOf('/') + 1)
+  const fm = frontmatter(text)
+  const sections = markdownSections(text)
+  const top = (key: StorySectionKey) =>
+    sections.filter(s => s.key === key).flatMap(s => s.blocks).filter(b => b.kind === 'item' && b.depth === 0)
+  // Only what has a box can be counted as done or open; a story that lists its deliverables
+  // without boxes has no figure.
+  const criteria = top('criteria').filter(b => b.isChecked !== null)
+  const deliverables = top('deliverables').filter(b => b.isChecked !== null)
+  const doneTexts = sections
+    .filter(s => s.key === 'done')
+    .flatMap(s => s.blocks)
+    .map(b => b.text.replace(/[`*]/g, '').trim())
+  const fact = (re: RegExp) => {
+    for (const t of doneTexts) {
+      const m = re.exec(t)
+      if (m?.[1] !== undefined && m[1].trim() !== '') return m[1].trim()
+    }
+    return null
+  }
+  return {
+    id: fm['id'] || (/^(\d+)/.exec(fileName)?.[1] ?? fileName),
+    title: fm['title'] || fileName.replace(/\.md$/, ''),
+    status: fm['status'] || 'draft',
+    kind: fm['kind'] || 'feature',
+    created: fm['created'] && !fm['created'].includes('<') ? fm['created'] : null,
+    path,
+    isFiled: false,
+    sprint: null,
+    result: null,
+    criteriaDone: criteria.filter(b => b.isChecked === true).length,
+    criteriaTotal: criteria.length,
+    deliverablesDone: deliverables.filter(b => b.isChecked === true).length,
+    deliverablesTotal: deliverables.length,
+    changeType: fact(/^Change type:\s*([a-z]+)\s*$/i),
+    commit: fact(/^Commit(?: message)?:\s*(.+)$/i),
+    sections,
+    prototypes: [],
+  }
+}
+
+// The lines of `<requirements>/done/INDEX.md`, oldest first as written.
+export function parseDoneIndex(text: string | null): DoneStory[] {
+  const out: DoneStory[] = []
+  // A long line is wrapped: what follows it indented is still that story's line.
+  const joined: string[] = []
+  for (const l of lines(text ?? '')) {
+    if (/^- \d+/.test(l)) joined.push(l.trimEnd())
+    else if (/^\s+\S/.test(l) && joined.length > 0 && joined[joined.length - 1] !== '') joined[joined.length - 1] += ` ${l.trim()}`
+    else joined.push('')
+  }
+  for (const l of joined) {
+    const m = /^- (\d+)\s*(?:[—–-]\s*)?(.*)$/.exec(l)
+    if (m?.[1] === undefined) continue
+    // The parts are set apart by `·`; an index written with dashes throughout is read too.
+    const dashed = (m[2] ?? '').includes('·') ? null : /^(.*?)\s+[—–-]\s+(S\d+|[—–-])\s+[—–-]\s+(.*)$/.exec(m[2] ?? '')
+    const [title = '', slot = '', ...rest] = dashed !== null ? dashed.slice(1) : (m[2] ?? '').split(/\s+·\s+/)
+    // The second part is the sprint or a dash; a line without one goes on with the result.
+    const hasSlot = /^(S\d+|[—–-])$/.test(slot.trim())
+    out.push({
+      id: m[1],
+      title: stripLinks(title).trim(),
+      sprint: /^S\d+$/.test(slot.trim()) ? slot.trim() : null,
+      result: stripLinks((hasSlot ? rest : [slot, ...rest]).join(' · ')).trim(),
+    })
+  }
+  return out
+}
+
+// The finished stories, newest first: the lines of `done/INDEX.md` (a line repeated for the
+// same id counts once), and the files in `done/` the index has no line for - one it does not
+// list, or a second file under an id (their title is the file name's slug).
+export async function scanDoneStories(r: Reader, root: string): Promise<FiledStory[]> {
+  const paths = await scrumPaths(r, root)
+  const files = (await r.list(`${paths.requirements}/done`)).filter(f => !f.isDir && STORY_FILE.test(f.name))
+  const idOf = (name: string) => /^\d+/.exec(name)?.[0] ?? ''
+  const out: FiledStory[] = []
+  for (const line of parseDoneIndex(await r.read(`${paths.requirements}/done/INDEX.md`))) {
+    if (!out.some(s => sameStory(s.id, line.id))) out.push({ ...line, hasFile: false })
+  }
+  const listed = out.length
+  for (const file of files) {
+    const id = idOf(file.name)
+    const line = out.slice(0, listed).find(s => sameStory(s.id, id))
+    if (line !== undefined && !line.hasFile) {
+      line.hasFile = true
+      continue
+    }
+    const slug = file.name.replace(/^\d+-?/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+    out.push({ id, title: slug || file.name, sprint: null, result: '', hasFile: true })
+  }
+  return out.sort((a, b) => Number(b.id) - Number(a.id))
+}
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const bareName = (name: string) => name.replace(/\.(html?|md)$/i, '')
+
+// The prototypes a story names, as lower-case ids: its `prototypes:` line (names under the
+// prototypes folder, or paths from the project root), and every path into that folder in its
+// text. `folder` is the prototypes folder from the project root.
+export function storyPrototypeRefs(text: string, folder: string): string[] {
+  const name = folder.replace(/\/+$/, '').split('/').pop() ?? ''
+  if (name === '') return []
+  const out = new Set<string>()
+  const add = (ref: string) => {
+    const id = bareName(ref.replace(/^\.?\/+/, '').split('/')[0] ?? '').toLowerCase()
+    if (id !== '' && id !== 'none') out.add(id)
+  }
+  for (const ref of (frontmatter(text)['prototypes'] ?? '').replace(/[[\]"']/g, '').split(/[\s,]+/)) {
+    const at = ref.lastIndexOf(`${name}/`)
+    add(at < 0 ? ref : ref.slice(at + name.length + 1))
+  }
+  for (const m of text.matchAll(new RegExp(`(?:^|[\\s/(\\[\`'"])${escapeRe(name)}/([\\w.-]+)`, 'gm'))) add(m[1] ?? '')
+  return [...out]
+}
+
+// A page's `<title>`, null without one.
+export const pageTitle = (html: string) =>
+  /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.replace(/\s+/g, ' ').trim() || null
+
+const PROTOTYPE_RECORDS = ['readme.md', 'prototype.md', 'index.md']
+
+const isPage = (name: string) => /\.html?$/i.test(name)
+
+// `index.html` first, then by name.
+const pageOrder = (a: string, b: string) =>
+  Number(!/^index\.html?$/i.test(a)) - Number(!/^index\.html?$/i.test(b)) || a.localeCompare(b, undefined, { numeric: true })
+
+function prototypeRecord(text: string | null) {
+  const fm = frontmatter(text ?? '')
+  const heading = (lines(text ?? '').find(l => /^#\s/.test(l)) ?? '').replace(/^#\s+/, '').trim()
+  return { title: fm['title'] || heading, status: fm['status'] || null, stories: (fm['stories'] ?? '').match(/\d+/g) ?? [] }
+}
+
+// The design prototypes of the prototypes folder (the profile's `prototypes-path`,
+// `docs/prototypes` without the key). A folder with pages or a record is one prototype, a page
+// directly in the folder is one, and so is a markdown file with frontmatter that has no pages
+// (a prototype built elsewhere, described here). Names starting with `.` or `_` are skipped:
+// shared styles and scripts. Page titles are the file names; `scanStory` reads the real ones.
+export async function scanPrototypes(r: Reader, root: string): Promise<Prototype[]> {
+  const dir = (await scrumPaths(r, root)).prototypes
+  const rel = dir.slice(root.length + 1)
+  const entries = (await r.list(dir)).filter(e => !e.name.startsWith('.') && !e.name.startsWith('_'))
+  const beside = (id: string) => entries.find(e => !e.isDir && e.name.toLowerCase() === `${id.toLowerCase()}.md`)?.name
+  const out: Prototype[] = []
+  const taken = new Set<string>()
+  const add = async (id: string, path: string, pages: string[], doc: string | null) => {
+    const record = prototypeRecord(doc === null ? null : await r.read(`${dir}/${doc}`))
+    out.push({
+      id,
+      title: record.title || id,
+      path: `${rel}/${path}`,
+      entry: pages[0] === undefined ? null : `${rel}/${pages[0]}`,
+      pages: pages.map(p => ({ path: `${rel}/${p}`, title: bareName(p.slice(p.lastIndexOf('/') + 1)) })),
+      doc: doc === null ? null : `${rel}/${doc}`,
+      status: record.status,
+      stories: record.stories,
+    })
+  }
+  for (const e of entries.filter(x => x.isDir)) {
+    const files = (await r.list(`${dir}/${e.name}`)).filter(f => !f.isDir).map(f => f.name)
+    const inside = files.find(f => PROTOTYPE_RECORDS.includes(f.toLowerCase()))
+    const sibling = beside(e.name)
+    const pages = files.filter(isPage).sort(pageOrder)
+    // A folder of something else (shared assets, captures) has neither.
+    if (pages.length === 0 && inside === undefined && sibling === undefined) continue
+    if (sibling !== undefined) taken.add(sibling.toLowerCase())
+    await add(e.name, e.name, pages.map(p => `${e.name}/${p}`), inside !== undefined ? `${e.name}/${inside}` : (sibling ?? null))
+  }
+  for (const e of entries.filter(x => !x.isDir && isPage(x.name))) {
+    const id = bareName(e.name)
+    if (out.some(p => p.id.toLowerCase() === id.toLowerCase())) continue
+    const sibling = beside(id)
+    if (sibling !== undefined) taken.add(sibling.toLowerCase())
+    await add(id, e.name, [e.name], sibling ?? null)
+  }
+  for (const e of entries.filter(x => !x.isDir && /\.md$/i.test(x.name))) {
+    const id = bareName(e.name)
+    if (taken.has(e.name.toLowerCase()) || PROTOTYPE_RECORDS.includes(e.name.toLowerCase())) continue
+    if (out.some(p => p.id.toLowerCase() === id.toLowerCase())) continue
+    // Only a file with frontmatter is a record; a loose note is no prototype.
+    if (lines((await r.read(`${dir}/${e.name}`)) ?? '')[0]?.trim() !== '---') continue
+    await add(id, e.name, [], e.name)
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+}
+
+// One story by id, open or in `done/`, with the prototypes it is linked to. A story whose file
+// is gone but that `done/INDEX.md` lists comes back with its index line and no sections; null
+// when neither knows the id.
+export async function scanStory(r: Reader, root: string, id: string): Promise<StoryDetail | null> {
+  const paths = await scrumPaths(r, root)
+  const fileIn = async (dir: string) =>
+    (await r.list(dir)).find(f => !f.isDir && STORY_FILE.test(f.name) && sameStory(/^\d+/.exec(f.name)?.[0] ?? '', id))?.name
+  const open = await fileIn(paths.requirements)
+  const filed = open === undefined ? await fileIn(`${paths.requirements}/done`) : undefined
+  const line = parseDoneIndex(await r.read(`${paths.requirements}/done/INDEX.md`)).find(s => sameStory(s.id, id)) ?? null
+  const file =
+    open !== undefined ? `${paths.requirements}/${open}` : filed !== undefined ? `${paths.requirements}/done/${filed}` : null
+  const text = file === null ? null : await r.read(file)
+  if (file === null || text === null) {
+    if (line === null) return null
+    return {
+      id: line.id,
+      title: line.title,
+      status: 'done',
+      kind: 'feature',
+      created: null,
+      path: null,
+      isFiled: true,
+      sprint: line.sprint,
+      result: line.result,
+      criteriaDone: 0,
+      criteriaTotal: 0,
+      deliverablesDone: 0,
+      deliverablesTotal: 0,
+      changeType: null,
+      commit: null,
+      sections: [],
+      prototypes: [],
+    }
+  }
+  const story = parseStoryDetail(file.slice(root.length + 1), text)
+  const refs = storyPrototypeRefs(text, paths.prototypes.slice(root.length + 1))
+  const prototypes: Prototype[] = []
+  for (const proto of await scanPrototypes(r, root)) {
+    if (!refs.includes(proto.id.toLowerCase()) && !proto.stories.some(s => sameStory(s, story.id))) continue
+    const pages: PrototypePage[] = []
+    for (const page of proto.pages) {
+      pages.push({ ...page, title: pageTitle((await r.read(`${root}/${page.path}`)) ?? '') ?? page.title })
+    }
+    prototypes.push({ ...proto, pages })
+  }
+  return { ...story, isFiled: filed !== undefined, sprint: line?.sprint ?? null, result: line?.result ?? null, prototypes }
+}
+
+// A file under a folder that `TreeReader.tree` listed: its path from that folder with `/`.
+export type TreeFile = { path: string; bytes: number; mtimeMs: number }
+
+// `tree` lists every file under a folder, at any depth; an empty list for a missing folder.
+export type TreeReader = Reader & { tree: (path: string) => Promise<TreeFile[]> }
+
+const totalBytes = (list: { bytes: number }[]) => list.reduce((sum, x) => sum + x.bytes, 0)
+
+// What the project's ai-scrum files weigh, and what of it is history that a cleanup may remove
+// without losing a count or a number:
+//   - a finished story's file, when `done/INDEX.md` lists the story (its line stays);
+//   - what a finished sprint left beside its `sprint.md` (trail, review, test plan, logs),
+//     except the newest finished sprint: `/roadmap` reads its review;
+//   - a closed card, except the one with the highest id (the next card is numbered above it);
+//   - a prototype whose record says `stopped`, or whose stories are all done.
+// Nothing here removes anything: the items name what could go.
+export async function scanFootprint(r: TreeReader, root: string): Promise<Footprint> {
+  const paths = await scrumPaths(r, root)
+  const rel = (path: string) => path.slice(root.length + 1)
+  const groups: FootprintGroup[] = []
+  const history: FootprintItem[] = []
+  const group = (kind: FootprintKind, files: TreeFile[], items: FootprintItem[]) => {
+    history.push(...items)
+    groups.push({
+      kind,
+      files: files.length,
+      bytes: totalBytes(files),
+      historyFiles: items.reduce((sum, item) => sum + item.files, 0),
+      historyBytes: totalBytes(items),
+    })
+  }
+  const byId = (a: FootprintItem, b: FootprintItem) => a.id.localeCompare(b.id, undefined, { numeric: true })
+
+  const storyFiles = await r.tree(paths.requirements)
+  const index = parseDoneIndex(await r.read(`${paths.requirements}/done/INDEX.md`))
+  const storyItems: FootprintItem[] = []
+  for (const file of storyFiles) {
+    const m = /^done\/((\d+)[^/]*\.md)$/.exec(file.path)
+    const line = m?.[2] === undefined ? undefined : index.find(s => sameStory(s.id, m[2] ?? ''))
+    if (m?.[1] === undefined || m[2] === undefined || line === undefined) continue
+    storyItems.push({
+      kind: 'stories',
+      id: m[2],
+      title: line.title,
+      paths: [`${rel(paths.requirements)}/done/${m[1]}`],
+      files: 1,
+      bytes: file.bytes,
+      at: file.mtimeMs,
+    })
+  }
+  group('stories', storyFiles, storyItems.sort(byId))
+
+  const sprintFiles = await r.tree(paths.sprints)
+  const kept = new Set(sprintFiles.map(f => /^done\/(S\d+)\/sprint\.md$/.exec(f.path)?.[1]).filter(Boolean))
+  const newest = [...kept].sort((a, b) => Number((a ?? '').slice(1)) - Number((b ?? '').slice(1))).pop()
+  const sprintItems = new Map<string, FootprintItem>()
+  for (const file of sprintFiles) {
+    const m = /^done\/(S\d+)\/([^/]+)(\/)?/.exec(file.path)
+    if (m?.[1] === undefined || m[2] === undefined || !kept.has(m[1]) || m[1] === newest) continue
+    if (m[2] === 'sprint.md' && m[3] === undefined) continue
+    const entry = `${rel(paths.sprints)}/done/${m[1]}/${m[2]}`
+    const item = sprintItems.get(m[1]) ?? { kind: 'sprints' as const, id: m[1], title: '', paths: [], files: 0, bytes: 0, at: 0 }
+    if (!item.paths.includes(entry)) item.paths.push(entry)
+    item.files += 1
+    item.bytes += file.bytes
+    item.at = Math.max(item.at, file.mtimeMs)
+    sprintItems.set(m[1], item)
+  }
+  group('sprints', sprintFiles, [...sprintItems.values()].sort(byId))
+
+  const cardFiles = await r.tree(paths.asks)
+  const closed = cardFiles.flatMap(file => {
+    const m = /^done\/((A(\d+))[^/]*\.md)$/.exec(file.path)
+    return m?.[1] === undefined || m[2] === undefined ? [] : [{ file, name: m[1], id: m[2], n: Number(m[3]) }]
+  })
+  const highest = Math.max(-1, ...closed.map(c => c.n))
+  group(
+    'cards',
+    cardFiles,
+    closed
+      .filter(c => c.n !== highest)
+      .map(c => ({
+        kind: 'cards' as const,
+        id: c.id,
+        title: c.name.replace(/^A\d+-?/, '').replace(/\.md$/, '').replace(/-/g, ' '),
+        paths: [`${rel(paths.asks)}/done/${c.name}`],
+        files: 1,
+        bytes: c.file.bytes,
+        at: c.file.mtimeMs,
+      }))
+      .sort(byId),
+  )
+
+  const protoFiles = await r.tree(paths.prototypes)
+  const protos = protoFiles.length === 0 ? [] : await scanPrototypes(r, root)
+  const protoItems: FootprintItem[] = []
+  if (protos.length > 0) {
+    // Which story names which prototype: the open stories and the finished ones still on disk.
+    const folder = rel(paths.prototypes)
+    const stories: { id: string; isDone: boolean; refs: string[] }[] = []
+    for (const file of storyFiles) {
+      const m = /^(done\/)?(\d+)[^/]*\.md$/.exec(file.path)
+      if (m?.[2] === undefined) continue
+      const text = (await r.read(`${paths.requirements}/${file.path}`)) ?? ''
+      stories.push({ id: m[2], isDone: m[1] !== undefined, refs: storyPrototypeRefs(text, folder) })
+    }
+    const isDoneStory = (id: string) =>
+      !stories.some(s => !s.isDone && sameStory(s.id, id)) &&
+      (stories.some(s => s.isDone && sameStory(s.id, id)) || index.some(s => sameStory(s.id, id)))
+    for (const proto of protos) {
+      const linked = [...proto.stories, ...stories.filter(s => s.refs.includes(proto.id.toLowerCase())).map(s => s.id)]
+      if (proto.status !== 'stopped' && (linked.length === 0 || !linked.every(isDoneStory))) continue
+      const own = proto.path.slice(folder.length + 1)
+      const docBeside = proto.doc !== null && !proto.doc.startsWith(`${proto.path}/`) && proto.doc !== proto.path ? proto.doc : null
+      const files = protoFiles.filter(
+        f => f.path === own || f.path.startsWith(`${own}/`) || (docBeside !== null && f.path === docBeside.slice(folder.length + 1)),
+      )
+      if (files.length === 0) continue
+      protoItems.push({
+        kind: 'prototypes',
+        id: proto.id,
+        title: proto.title,
+        paths: docBeside === null ? [proto.path] : [proto.path, docBeside],
+        files: files.length,
+        bytes: totalBytes(files),
+        at: Math.max(...files.map(f => f.mtimeMs)),
+      })
+    }
+  }
+  group('prototypes', protoFiles, protoItems.sort(byId))
+
+  return { groups, files: groups.reduce((sum, g) => sum + g.files, 0), bytes: totalBytes(groups), history }
 }
