@@ -11,6 +11,36 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Story page.** A click on a story - in the stories table, in a sprint, or among the finished
+  ones, which now unfold with a search - opens the story in the window, under the project's
+  head: status, result, progress of criteria and deliverables, and the sections laid out
+  (criteria with their tests, deliverables, plan, questions, decisions) instead of plain text.
+  `Esc` goes back to where the project page was.
+- **Design prototypes at the story.** A prototype in the project's prototypes folder
+  (`prototypes-path`, default `docs/prototypes`) that the story names is shown on the story's
+  page, to click through, with its pages as tabs, a larger view and "Open outside". Prototypes
+  are shown offline: a page gets its own files and nothing from the network.
+- **Storage and cleanup.** The project page and the tiles show what a project's ai-scrum files
+  weigh. "Clean up..." moves finished work you tick (finished stories, what finished sprints
+  left beside their `sprint.md`, closed cards, prototypes of finished stories), by age, to the
+  Recycle Bin (the Trash on a Mac) - never by itself, never while a sprint or release check runs. Counts and
+  numbering stay; the full text stays in the project's git history once you commit the removal.
+- **Scrum Control for macOS.** Every release now also carries a disk image for Apple silicon
+  (`...-arm64-mac.dmg`) and for Intel Macs (`...-x64-mac.dmg`). The app is not notarized: allow
+  the first start under System Settings → Privacy & Security → **Open Anyway**. The count of
+  what needs you is the Dock icon's badge, the window has the system's own buttons, and the
+  shortcuts take `Cmd` instead of `Ctrl`.
+- **macOS: the app keeps itself up to date**, like on Windows: the new version is downloaded,
+  verified and takes the old one's place when the app quits or on "Install and restart". Keep
+  the app in Applications for that. If macOS does not allow the replacement, the old version
+  stays and the next start says so.
+- **macOS: Jump brings the app forward that hosts a session** - VS Code with the project's
+  window, a terminal, or the Claude desktop app. One terminal tab or one session inside the
+  Claude app cannot be picked from outside; the message says so. **Open in VS Code** works on a
+  Mac as well.
+- A release is now published only once the files of both systems are attached, so no installed
+  app is offered a version before its download is there.
+
 ## 0.4.0 — 2026-12-08
 
 - **Scrum Control is now a window in the taskbar instead of a tray icon.** A frameless window with
@@ -51,36 +81,6 @@ section on release.
 - Removed: the tray icon and its popover, the Sessions tab, the History tab and the session detail
   window.
 - New app icon.
-
-- **Story page.** A click on a story - in the stories table, in a sprint, or among the finished
-  ones, which now unfold with a search - opens the story in the window, under the project's
-  head: status, result, progress of criteria and deliverables, and the sections laid out
-  (criteria with their tests, deliverables, plan, questions, decisions) instead of plain text.
-  `Esc` goes back to where the project page was.
-- **Design prototypes at the story.** A prototype in the project's prototypes folder
-  (`prototypes-path`, default `docs/prototypes`) that the story names is shown on the story's
-  page, to click through, with its pages as tabs, a larger view and "Open outside". Prototypes
-  are shown offline: a page gets its own files and nothing from the network.
-- **Storage and cleanup.** The project page and the tiles show what a project's ai-scrum files
-  weigh. "Clean up..." moves finished work you tick (finished stories, what finished sprints
-  left beside their `sprint.md`, closed cards, prototypes of finished stories), by age, to the
-  Recycle Bin (the Trash on a Mac) - never by itself, never while a sprint or release check runs. Counts and
-  numbering stay; the full text stays in the project's git history once you commit the removal.
-- **Scrum Control for macOS.** Every release now also carries a disk image for Apple silicon
-  (`...-arm64-mac.dmg`) and for Intel Macs (`...-x64-mac.dmg`). The app is not notarized: allow
-  the first start under System Settings → Privacy & Security → **Open Anyway**. The count of
-  what needs you is the Dock icon's badge, the window has the system's own buttons, and the
-  shortcuts take `Cmd` instead of `Ctrl`.
-- **macOS: the app keeps itself up to date**, like on Windows: the new version is downloaded,
-  verified and takes the old one's place when the app quits or on "Install and restart". Keep
-  the app in Applications for that. If macOS does not allow the replacement, the old version
-  stays and the next start says so.
-- **macOS: Jump brings the app forward that hosts a session** - VS Code with the project's
-  window, a terminal, or the Claude desktop app. One terminal tab or one session inside the
-  Claude app cannot be picked from outside; the message says so. **Open in VS Code** works on a
-  Mac as well.
-- A release is now published only once the files of both systems are attached, so no installed
-  app is offered a version before its download is there.
 
 ## 0.3.0 — 2026-12-08
 
