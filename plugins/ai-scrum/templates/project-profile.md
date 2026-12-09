@@ -30,12 +30,14 @@ stage: prototype <!-- prototype | mvp | stable | live -->
 core-journeys: none <!-- the few user journeys that must keep working, `;`-separated, e.g. sign in; place an order; export | none -->
 tech-debt-limit: 10 <!-- open tech-debt items (roadmap `## Tech debt` + stories with kind: debt) before a cleanup sprint is due -->
 architect-review-every: 20 <!-- stories done since the last solution review before a new one is recommended; 0 = never by count -->
+architect-auto: true <!-- true | false — /sprint starts /solution-architect (tech-rules) itself, at its end, when /roadmap check newly asks for a review; false = the advice line only -->
 architecture-path: docs/architecture <!-- where /solution-architect writes its dated reviews -->
 <!--
   stage      prototype = finding out what to build. No acceptance tests required, no e2e, no
                          release check at the end of a sprint.
              mvp       = the first usable cut. Acceptance criteria are proven by tests; still no
-                         e2e and no release check — the sprint's regression gate is the gate.
+                         e2e and no release check — the sprint's regression gate (`build` and
+                         `test`) is the gate.
              stable    = the core no longer moves much. The core journeys are proven end to end
                          (`ui-acceptance-required: core`), and every sprint ends with the release
                          check.
@@ -74,10 +76,14 @@ test-story: none <!-- e.g. npx vitest run --changed HEAD | npx jest --onlyChange
 e2e-story: none <!-- e.g. npx playwright test {files} | npm run ui:flow -- {test} | dotnet test --filter "FullyQualifiedName~{test}" | pytest -q "{file}::{test}" | none -->
 e2e-story-slices: 1 <!-- 1 = one call; n > 1 only when e2e-story carries {shard} and one call could exceed ten minutes — /build then runs {shard} = 1/n … n/n in sequence -->
 e2e-all: none <!-- e.g. npm run ui:flows | npx playwright test --project=flows | none -->
+e2e-core: none <!-- e.g. npm run test:core | npx playwright test --grep @core | none — the flows of the core journeys; the only flows /sprint runs at its end -->
+gate-budget: 10 <!-- minutes the sprint's regression gate should take, all its steps together; tracked every sprint, and what the solution architect measures the gate against -->
 e2e-cleanup: none <!-- e.g. taskkill /F /IM electron.exe | pkill -f electron | none — stops what a crashed or killed e2e run leaves behind; /sprint runs it before relaunching a suite. It kills your own running instance too. -->
 <!--
-  Narrow per story, broad per sprint. `/build` runs a story-sized gate; `/sprint` runs
-  the full one once, after the last story, and bisects a red result back to a story.
+  Narrow per story, core per sprint, everything before a release. `/build` runs a story-sized
+  gate; `/sprint` runs `build`, `test` and `e2e-core` once after the last story, measured
+  against `gate-budget`; the release prep (`/release-prep`, tech-rules), started by you before
+  a release, runs the full `e2e` and `e2e-all`.
 
   test-story = the tests affected by the story's changes. The story is not committed
                yet when /build verifies, so compare against HEAD (the uncommitted diff),
@@ -102,12 +108,28 @@ e2e-cleanup: none <!-- e.g. taskkill /F /IM electron.exe | pkill -f electron | n
                thumb: n = worst-case minutes of a full selection divided by 8, rounded up.
   e2e-all    = every acceptance flow, where they are a suite of their own next to `e2e`
                (e.g. `e2e` = screenshots + axe, `e2e-all` = all user flows). Runs only
-               in the sprint's regression gate, never per story. `none` = `e2e` already
-               covers them; do not set it to the same command as `e2e`.
+               in the release prep (`/release-prep`, tech-rules), never per story
+               and never in a sprint. `none` = `e2e` already covers them; do not set it to
+               the same command as `e2e`.
+  e2e-core   = the flows that prove the `core-journeys` — a tag, a project or a folder of the
+               e2e suite, small enough to run at the end of every sprint. It is the only
+               flow run of the sprint's regression gate. `none` or missing = that gate runs
+               no flow at all, only `build` and `test`, and says so. Keep it to the journeys
+               themselves: a flow that merely touches a core screen belongs to the full suite.
+               A whole `e2e` that takes a few minutes may be named here as it is. Which
+               flows are core is the solution architect's call (`/solution-architect`).
+  gate-budget = the minutes the sprint's regression gate should take — `build`, `test` and
+               `e2e-core` together. `/sprint` tracks it: every step is written into the
+               progress trail with its minutes, and the gate's record says `inside budget`
+               or `over budget`. A slow gate is not cut short and you are not asked about
+               it — `/roadmap check` turns it into advice, and the solution architect's
+               review has the test engineer say what costs the time. Only a hang is
+               stopped, at twice the budget. What the number does limit, hard, is the repair
+               of a red gate: one agent, this many minutes. Missing = 10.
 -->
 
 test-support: none <!-- e.g. tests/support/ (shared fixtures, builders, fakes) | none — pasted into every deliverable prompt by /build so agents reuse it instead of writing their own -->
-e2e-quarantine: none <!-- e.g. tests/e2e/quarantine.json | none — the expected-failure list the e2e-all runner reads; /sprint's regression gate writes a pre-existing or flaky test into it -->
+e2e-quarantine: none <!-- e.g. tests/e2e/quarantine.json | none — the expected-failure list the e2e runner reads; /sprint's regression gate writes a flaky flow into it -->
 
 ## Conventions
 
@@ -152,10 +174,11 @@ changelog-style: unreleased <!-- unreleased | version-section — where the next
 Whether a sprint ends releasable: `/sprint` merges the release branch in at its start and, from
 stage `stable` on, runs `/release-check` as its very last step — the merge of the final commit
 into the release branch, in a throwaway clone with a clean install, every blocking step of the
-PR and the release pipelines (the release as a dry run), under CI conditions. Its verdict,
-`releasable: yes | NO | UNVERIFIED`, heads the sprint's final report. In stage `prototype` or
-`mvp` the check does not run and the verdict is `releasable: not tracked`. Run `/release-check`
-yourself before opening a PR — it works in every stage.
+PR and the release pipelines (the release as a dry run), under CI conditions — everything but
+the full flow suites. Its verdict, `releasable: yes | NO | UNVERIFIED`, heads the sprint's final
+report. In stage `prototype` or `mvp` the check does not run and the verdict is `releasable: not
+tracked`. Run `/release-check` yourself before opening a PR — it works in every stage. Every
+flow of the product runs in the release prep (`/release-prep`, tech-rules), before a release.
 
 release-branch: main <!-- the branch PRs target and releases run on, e.g. main | none -->
 release-verify: auto <!-- auto | <your own command> | none -->

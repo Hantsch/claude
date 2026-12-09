@@ -107,8 +107,8 @@ finishes or quietly stops with nothing in the working tree to show for it.
   inconclusive — while the process keeps running and, if the app is single-instance, holds its
   lock against every later run of the suite (measured: one orphaned Electron instance from a
   gate agent failed 25 of 55 flows of the next run and all of the one after that). So: never
-  start a command here that may need longer than ten minutes — `e2e-all` is the sprint's gate,
-  not yours, and a `test-story` / `e2e-story` selection that could take that long is run in
+  start a command here that may need longer than ten minutes — `e2e-all` is the release prep's
+  (`/release-prep`), not yours, and a `test-story` / `e2e-story` selection that could take that long is run in
   slices (step 5, `e2e-story-slices`), each its own call under the ceiling — never as one
   call that then ends "inconclusive". Spell `timeout: 600000` on every verify call so a slow run
   at least gets the whole ceiling. If a command is moved to the background anyway, `TaskStop`
@@ -269,8 +269,9 @@ finishes or quietly stops with nothing in the working tree to show for it.
 
 5. **Verification — the narrow gate.** Trail `<id> · verify · started` first (progress file
    named). This is the story-sized gate: it proves this story's criteria and whatever its
-   changes touch, not the whole product. The whole product is the full gate's job — `/sprint`
-   runs it once after the last story, standalone `/build` with `--full` in step 6b. Entries set
+   changes touch, not the whole product. The whole product is other gates' job — `/sprint`
+   runs the core journeys once after the last story, the release prep every flow before a
+   release, standalone `/build` with `--full` the full suites in step 6b. Entries set
    to `none` are skipped throughout. Every command below runs with `timeout: 600000` spelled
    out (see the delegation rules for what happens past it).
 
@@ -326,10 +327,9 @@ finishes or quietly stops with nothing in the working tree to show for it.
    - **A red test in this gate is this story's.** Do not label it "pre-existing" or "not
      ours": the tree under test already contains every earlier story of the sprint, so a red
      that "was there before" belongs to the sprint and must surface now, while a story that
-     can fix it is still open. `INCONCLUSIVE` is red, not grey. What is genuinely
-     pre-existing is red at the sprint's branch base, and the only agent that checks that is
-     the sprint gate's attribution agent (`sprint.md`, phase 2b) — a story runs no suite on
-     another commit. Measured before this rule: four stories of one sprint reported reds as
+     can fix it is still open. `INCONCLUSIVE` is red, not grey. Nobody checks whether it
+     was red at the sprint's branch base — a story runs no suite on another commit, and the
+     sprint's gate does not either. Measured before this rule: four stories of one sprint reported reds as
      "pre-existing, not ours"; every one was caused by an earlier story of the same sprint,
      and the sprint gate paid for them with a full run and a full re-run.
    - **Then walk `## Acceptance Tests` line by line** and confirm that each named test exists,

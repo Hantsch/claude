@@ -12,6 +12,26 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **`/solution-architect` evaluates the sprints since its last review.** In an ai-scrum project
+  it reads every sprint finished since then — stories done and blocked, the sprint gate's
+  minutes and results, the release verdict, the findings that left the review — gives each a
+  verdict (`clean`, `costly`, `leaky`, `stuck`) and names what repeats across them. Each
+  repetition ends in a story, a line of the profile diff, a specialist, or `watch`. The review's
+  frontmatter gets `last-sprint`, where the next review starts.
+- **A slow sprint gate goes to the test engineer.** A gate over its `gate-budget` (ai-scrum
+  records it per sprint) is a finding of its own next to an unhealthy one: the architect briefs
+  a `test-review` subagent to say what the gate's tests cost to start, which core flows prove a
+  core journey and which merely pass through one, and the smallest change that brings the gate
+  inside the budget. The answer becomes a narrower `e2e-core`, a story, or — last — a higher
+  budget. `test-review` has the matching short form.
+- **`/solution-architect auto` runs without you.** It asks nothing: a direction decision is
+  taken by recommendation and listed under **Assumed**, or left open when it is not one to take
+  alone (a step down in stage, a core journey dropped, a first release). As a subagent without
+  the `Agent` tool it does the tech leads' and the test engineer's part itself. ai-scrum's
+  `/sprint` starts it this way at a sprint's end when its roadmap check newly asks for a review.
+- **The gate set knows `e2e-core` and `gate-budget`.** The architect names the command that runs
+  exactly the core-journey flows; the profile diff carries both keys.
+
 ## 2.8.0 — 2026-11-19
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

@@ -11,7 +11,7 @@ run it without installing anything.
 /roadmap plan          cut the next sprint     -> story drafts + sprints/SNN/sprint.md
 /refine <id>           plan a story  (Opus)    -> Plan + Deliverables + AC -> test mapping
 /build <id> [--full]   implement it  (cheap)   -> code + tests + narrow gate + clean review + Done
-/sprint <id>           run a whole sprint      -> branch, all stories, regression gate, review.md, releasable
+/sprint <id>           run a whole sprint      -> branch, all stories, core gate (timed), review.md, releasable
 /release-check [base]  will the PR + release pass -> merge into the release branch, every CI step, yes | NO | UNVERIFIED
 /design-review [scope] screens vs design system -> screenshots, verdict per screen, report + proposed stories
 
@@ -160,10 +160,10 @@ story's build. It is a phase of its own: every story is planned before the first
 ├─ build 043                     Sonnet · strictly after 042, it may build on it
 │  └─ …
 │
-├─ gate                          Sonnet · build, full test, full e2e
-├─ e2e-all                       background Bash in your session, not an agent
-├─ attribution                   Sonnet · only on red: flaky / pre-existing / bisect to a story
-├─ regression fix                Sonnet · per attributed story, at most two attempts
+├─ gate                          background Bash in your session, not an agent · build, full test,
+│                                e2e-core · timed against gate-budget (10 min)
+├─ gate repair                   Sonnet · only on red, once, at most gate-budget minutes:
+│                                flaky / fixed from the sprint's diff / open
 └─ testplan                      Sonnet · only with `testplan: required`
 ```
 
@@ -194,10 +194,11 @@ phase 2    per ready story, in list order:
                                           ▲                 │
                                           └── fix ◄─────────┘ findings, ≤ 3 cycles in all
            ─► the orchestrator commits `042: …`, or `WIP 042: blocked — …`
-phase 2b   regression gate: short suites + e2e-all on the finished branch
-           red ─► attribute (flaky / pre-existing / story) ─► fix on the branch, or a merge blocker
+phase 2b   regression gate: build + test + e2e-core on the finished branch, timed against gate-budget
+           red ─► one repair, ≤ gate-budget min (flaky / fixed / open) ─► fix commit, or a merge blocker + story
 phase 3    review.md · testplan.md (manual residue only) · roadmap ─► `S07: sprint review + roadmap`
-phase 4    roadmap check (agent) ─► release branch merged in again ─► /release-check on the merge, last
+phase 4    roadmap check (agent) ─► [solution review (Opus) when the check newly asks for one]
+           ─► release branch merged in again ─► /release-check sprint on the merge, last
            red ─► fix (≤ 2 rounds) ─► `releasable: yes | NO | UNVERIFIED` heads the report; nothing committed after
 ```
 
@@ -220,7 +221,9 @@ that did not write the code:
 5. **Review 2** runs only where refine could name the plausible wrong implementation that passes
    the tests and a default review. It looks for that implementation, not for review 1's list
    again.
-6. **The regression gate** proves the stories together, once, on the finished branch.
+6. **The regression gate** proves the core journeys with all stories in, once, on the finished
+   branch. Every flow of the product is proven in the release prep (`/release-prep`,
+   tech-rules), before a release.
 
 ### Why it is wired like this
 
@@ -235,8 +238,9 @@ that did not write the code:
   reaches only the top-level session, never a subagent. A build agent that backgrounds a
   deliverable and waits for it would wait forever. Every delegation passes
   `run_in_background: false`. Parallel work is several foreground calls in one message: they run
-  concurrently and block until all of them return. The one background task in the whole run is
-  `e2e-all`, and it is started from your session because a tool call ends after ten minutes.
+  concurrently and block until all of them return. The background tasks of the run are the
+  regression gate and the release check, one at a time, started from your session because a
+  subagent is never told when a background task ends.
 - **Context is the cost.** An agent re-reads its whole context on every turn. So orchestrators
   read no source files, deliverable agents get only their D and never the story file, suite
   output stays in the verify agent, and every return has a line limit.
@@ -312,13 +316,20 @@ Three roles keep it honest, none of them expensive:
 
 - **`/roadmap check` tracks.** At every sprint end it looks, by rule and with a few Globs, at
   what the repository has — CI, a release workflow, tags, a test suite, an e2e config — and at
-  the done stories since the last solution review and the tech debt. A mismatch becomes one line
+  the done stories since the last solution review, the tech debt, and the minutes the last
+  sprint's regression gate took against `gate-budget`. A mismatch becomes one line
   of advice in the roadmap's `## Stage`, with the command that acts on it, once — not every
   sprint. It never changes the profile.
-- **`/solution-architect` decides** (tech-rules, technology-agnostic, on demand). It reads the
+- **`/solution-architect` decides** (tech-rules, technology-agnostic) — typed by you, or started
+  by `/sprint` itself at a sprint's end when the check newly asks for a review (`architect-auto:
+  false` turns that off; it then runs unattended and leaves one card if something is yours to
+  apply). It reads the
   evidence, consults the project's stack skills as tech leads where a question is
   stack-specific, and writes a dated `docs/architecture/<date>-solution-review.md`: the stage,
   the core journeys, the gate set as an exact profile diff, and draft stories for what is missing.
+  It also evaluates every sprint finished since its last review — what was delivered and
+  blocked, the gate's minutes and results, the release verdict — and brings in the test
+  engineer when a gate is red without a defect or runs over its budget.
 - **`/ai-scrum:setup` applies** — it offers the newest review's profile diff as the preselected
   answers. Below `stable`, setup asks nothing about things that do not exist yet; those keys are
   written as `none` and reported as `dormant`.
@@ -362,8 +373,13 @@ releasable: NO — release job package (deploy.yml) has never run on a runner ·
 ```
 
 `/sprint` uses it twice: part 1 at the start, merging the release branch into the work branch when
-that is conflict-free (a conflict stops the sprint before any story writes a line), and the whole
-check as its very last step, in the background. Run it yourself before opening a PR. It enforces
+that is conflict-free (a conflict stops the sprint before any story writes a line), and
+`/release-check sprint` as its very last step, in the background: the whole check except the
+full flow suites, with `· flows left to the release prep: <n>` in the verdict line.
+
+Run it yourself, without an argument, before opening a PR. Every flow of the product, whether
+a pipeline runs it or not, runs in the release prep (`/release-prep`, tech-rules) before a
+release; a sprint never runs them. It enforces
 nothing — a **required status check** on the release branch is what stops a red PR from being
 merged, and that is a repository setting `/ai-scrum:setup` recommends but never makes.
 
@@ -438,40 +454,56 @@ open each acceptance test and judge whether a broken implementation would make i
 tautology looks exactly like acceptance from the outside, and this is the only place that catches
 it.
 
-## Narrow per story, broad per sprint
+## Narrow per story, core per sprint, everything before a release
 
 Running every suite after every story gets slow as a project grows — hundreds of unit test files
-and dozens of UI flows per story, most of them untouched by it. Running only a story's own tests
-misses the regression one story causes in another's flow. So the gate is split:
+and dozens of UI flows per story, most of them untouched by it. Running every flow at the end of
+every sprint is the same mistake one level up: an hour of suite and repair per sprint, for the
+two or three regressions in nine sprints that only the full run finds. So the gate is split in
+three, and how long the middle one takes is tracked, not guessed:
+
+| When | What runs | How long |
+| --- | --- | --- |
+| per story (`/build`) | the story's own tests and flows: `test-story`, `e2e-story` | minutes |
+| per sprint (`/sprint`, after the last story) | `build`, the full `test`, `e2e-core` — the core journeys | should fit `gate-budget` minutes (default 10); tracked every sprint, the solution architect acts on it |
+| before a release (the release prep, started by you) | every lane, the full `e2e` and `e2e-all` | as long as it takes |
 
 - **Per story (`/build`):** `build`, `lint`, `typecheck` as always; `test-story` instead of
   `test` — the tests the story's uncommitted changes affect (`npx vitest run --changed HEAD`);
   and `e2e-story` instead of `e2e` — a template filled with the files and test names the story
   mapped to e2e in `## Acceptance Tests` (`npx playwright test {files}`,
   `npm run ui:flow -- {test}`). A narrowed run that missed a named test does not count as green.
-- **Per sprint (`/sprint`, after the last story, before `review.md`):** the full `test`, the
-  full `e2e` and `e2e-all` — every acceptance flow, where those are a suite of their own. The
-  short suites run inside one agent; `e2e-all` runs from the orchestrator as a background task
-  with its log in the sprint folder, because a single tool call ends after ten minutes and a
-  subagent is never told when a background task finishes. A red result is checked for
-  flakiness and for failing already on the sprint's start, then bisected over the story
-  commits; the story it lands on gets a fix commit on the sprint branch, or the failure is a
-  merge blocker in the review. The gate has a launch budget — at most five launches per suite,
-  usually one — so a flaky suite is reported as flaky instead of being relaunched until it is
-  green. Either way `review.md` records it. A test found flaky or pre-existing goes into the
-  profile's `e2e-quarantine` list. After that it is an expected failure and is not attributed
-  again. If it is still quarantined two sprints later, it becomes a story. `e2e-cleanup` (optional) names the command that
-  stops what a killed e2e run leaves behind; `/sprint` runs it before relaunching.
-- **Last (`/sprint` phase 4, after the review commit):** `/release-check` (see
+- **Per sprint (`/sprint`, after the last story, before `review.md`):** `build`, the full
+  `test` and `e2e-core` — the flows of the profile's `core-journeys` — once, as one background
+  run from the orchestrator. **The sprint tracks how long that takes; it does not act on it.**
+  A small runner script writes every step into `progress.md` with its minutes, and the record
+  in `sprint.md` says `inside budget` or `over budget` against `gate-budget` (default 10
+  minutes). A slow gate still finishes — only a hang is stopped, at twice the budget — and
+  nobody cuts tests on the spot or asks you to: `/roadmap check` turns a gate over its budget
+  into an advice line, and `/solution-architect` has the test engineer say which tests cost
+  the time and what to do about them. A red result gets **one** repair agent with a hard limit
+  of one budget, enforced by the runner: the failing test files run again unchanged (green now
+  is `flaky`, and a flaky flow goes into the profile's `e2e-quarantine` list), the rest is
+  fixed from the sprint's diff and run once more. No bisect, no run on another commit, no
+  suite, and no third run of a file. What is still red is a merge blocker in the review and a
+  story draft for the next sprint. `e2e-core` missing or `none` means no flow runs at the
+  sprint end. `e2e-cleanup` (optional) names the command that stops what a stopped e2e run
+  leaves behind; the runner calls it before its first step and after a stopped one.
+- **Last (`/sprint` phase 4, after the review commit):** `/release-check sprint` (see
   [Releasable](#releasable--release-check)) — the merge of the final commit into the release
-  branch, every blocking PR and release step, run once after a `/roadmap check`. Nothing is
+  branch, every blocking PR and release step except the full flow suites, run once after a
+  `/roadmap check`. Nothing is
   committed after a green run, because the review commit edits docs after the gate, and an
   unchecked last commit is how a green sprint turns into a red PR.
+- **Before a release (the release prep, started by you):** `/release-prep` (tech-rules) runs
+  every lane and every flow — the full `e2e` and `e2e-all` — on the merge result. That is the
+  one run of every flow, and it has no budget.
 - **Standalone `/build`:** the narrow gate, and one closing line naming the full suites that
   have not run yet. `/build <id> --full` runs them once at the end instead.
 
-All three keys are optional. Missing or `none` means the full `test` / `e2e` per story, exactly
-as before, so an existing profile keeps working unchanged. The command lives in the profile
+All the keys are optional. Missing or `none` for `test-story` / `e2e-story` means the full
+`test` / `e2e` per story; for `e2e-core` it means a sprint end without flows; a missing
+`gate-budget` is 10. The command lives in the profile
 rather than in each `## Acceptance Tests` line because the line names the *target* (file, test)
 and the invocation is the harness's — one template, not a hand-written command per story that
 nobody checks.

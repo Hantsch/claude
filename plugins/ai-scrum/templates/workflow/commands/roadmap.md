@@ -130,6 +130,8 @@ becomes a tech-debt line or a story, never a paragraph in the roadmap.
      | `e2e-config`, but `e2e: none` | an e2e harness exists, no gate runs it — `/ai-scrum:setup` |
      | stage `prototype` or `mvp`, and `release-workflow` plus `tag` | the project ships — time for a stage review — `/solution-architect` |
      | stage `stable` or `live`, and `core-journeys: none` | no core journeys named, the e2e gate protects nothing in particular — `/solution-architect` |
+     | stage `stable` or `live`, `e2e` set, and `e2e-core` missing or `none` | no core flows named, the sprint gate runs no flow — `/solution-architect` |
+     | the newest finished sprint's `Gate:` line says `over budget` or `stopped` | sprint gate <n> of <budget> min in <SNN> — for the test engineer — `/solution-architect` |
      | a phase became `done` in this check | phase done — the moment for an architecture look — `/solution-architect` |
      | stories done since the last solution review ≥ `architect-review-every` (not `0`) | <n> stories since the last solution review — `/solution-architect` |
      | tech debt ≥ `tech-debt-limit` | tech debt <n>/<limit> — plan a cleanup sprint — `/roadmap plan debt` |
@@ -137,8 +139,15 @@ becomes a tech-debt line or a story, never a paragraph in the roadmap.
 
      Stories since the last review: the `- NNN` lines of `<requirements>/done/INDEX.md` minus
      the `stories-done` value in the frontmatter of the newest
-     `<architecture-path>/*-solution-review.md`; with no review, all of them. Several lines that
-     end in `/solution-architect` collapse into one that names each reason.
+     `<architecture-path>/*-solution-review.md`; with no review, all of them. The `Gate:` line
+     is the first line under `## Regression gate` in `<sprints>/done/<highest id>/sprint.md`
+     (`/sprint` phase 2b writes it); a sprint without one, or one `inside budget`, gives no
+     advice, and the line goes when the newest sprint is back inside. You report the minutes;
+     you never propose what to cut. Several lines that
+     end in `/solution-architect` collapse into one that names each reason and carries the
+     `since` of its newest reason — `/sprint` starts the architect itself for a line that is
+     newer than the last solution review (`architect-auto`), and an old `since` would hide a
+     new reason from it.
    - **Once, not every sprint.** Write `Stage: <stage> · signals: <list>` and the advice lines
      into `## Stage`. A line already there keeps its `since <SNN>`; a new one gets the id of the
      sprint that is running or was last done; a line whose condition no longer holds is removed.

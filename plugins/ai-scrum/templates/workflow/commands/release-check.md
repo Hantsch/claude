@@ -1,6 +1,6 @@
 ---
-description: Checks whether a PR of this branch into the release branch, and the release after it, would pass — on the merge, in a throwaway clone, with every blocking CI step under CI conditions. Prints `releasable: yes | NO | UNVERIFIED`. `/sprint` runs it at the start (base) and as its last step (full).
-argument-hint: [base]
+description: Checks whether a PR of this branch into the release branch, and the release after it, would pass — on the merge, in a throwaway clone, with every blocking CI step under CI conditions. Prints `releasable: yes | NO | UNVERIFIED`. `/sprint` runs it at the start (base) and as its last step (sprint — without the full flow suites).
+argument-hint: [base|sprint]
 model: sonnet
 effort: medium
 ---
@@ -10,7 +10,9 @@ effort: medium
 
 Check whether this branch is releasable. Argument: **$1** — `base` runs only the cheap part
 (seconds: what the release branch has that this branch lacks, a merge conflict, the release
-notes, the planned version); empty runs everything.
+notes, the planned version); `sprint` is what `/sprint` passes at its end: everything except
+the full flow suites; empty runs everything.
+Below, "full mode" means both of the latter; where they differ, the scope is named.
 
 ## What this answers, and what it does not
 
@@ -29,6 +31,24 @@ prints a verdict. It does not merge, commit, tag, push or publish, and it change
 repository — with one exception, the card that tells the user what a `NO` waits for
 (`## The card`). A required status check on the release branch is what actually stops a red PR
 from being merged; that is a repository setting, and the user's.
+
+## Scope — what a sprint leaves to the release prep
+
+The full flow suites — the profile's `e2e` and `e2e-all` — are the long part of any check, and
+they belong to the release prep, not to the end of every sprint: a sprint has proven each
+story's own flows in its narrow gate and the core journeys in its regression gate.
+
+- **`sprint`** — what `/sprint` passes. A workflow step that runs the full `e2e` or `e2e-all`
+  is listed, not run (class `flows`, F3). That does not lower the verdict: its line names what
+  was left out (`· flows left to the release prep: <n>`), and the record keeps those steps
+  under `not_run`. If the PR then goes red on one of them, B7 reports it as missed, `outside
+  the sprint scope` — that is the measure of what this scope costs, and it is read from the
+  record, not guessed.
+- **Empty argument.** Every step of both lanes runs, a flow suite the pipeline runs included —
+  this is what you start before opening a PR. It rebuilds the pipelines and nothing more: a
+  flow suite no pipeline runs does not run here either. Every lane and every flow of the
+  product, pipeline or not, is the release prep (`/release-prep`, tech-rules).
+- **`base`** is seconds either way; nothing runs.
 
 ## Project profile
 
@@ -53,8 +73,8 @@ fallback named here, and the report says which fallback was used.
   when the file has an `Unreleased` heading, else `version-section`) and `commit-style` (`plain`
   | `conventional`; missing: `plain`).
 - `build`, `test`, `lint`, `typecheck` — the stand-ins when there is no CI configuration at all,
-  and the short suites of `release-verify: none`. `e2e-cleanup` — run before a step that starts
-  the app.
+  and the short suites of `release-verify: none`. `e2e`, `e2e-all` — the full flow suites
+  (`## Scope`). `e2e-cleanup` — run before a step that starts the app.
 - `asks-path` — the cards folder, `<asks>` below. Missing: `docs/asks`.
 
 A `pwsh` in a profile command or a workflow step runs as `powershell -NoProfile
@@ -79,6 +99,7 @@ appended by the shell with the timestamp it produces (`date '+%Y-%m-%d %H:%M'`),
 The verdict is the first line of the report, in exactly one of three forms:
 
 - `releasable: yes · merge of <sha> into origin/<release-branch>@<sha> · next release <version> (<level>) · <n>/<n> blocking steps green`
+  — in `sprint` scope with `flows` steps left out, followed by `· flows left to the release prep: <n>`
 - `releasable: NO — <step>: <reason> · <what unblocks it>`
 - `releasable: UNVERIFIED — <steps that did not run> · <why>`
 
@@ -88,6 +109,9 @@ line, each further one on its own line below it (`also NO — …`), so one run 
 is red. A subset that was green is never `yes` — that is the exact failure this command exists to
 end: build, test and typecheck green on the branch, `releasable: yes`, and the PR red on a step
 nobody had run — and a workflow step the plan does not name (F3b) is a step that did not run.
+The one exception is by design and never silent: the `flows` steps of `sprint` scope
+(`## Scope`) are not run and do not lower the verdict; the line says how many, and a `yes`
+there means mergeable, with every flow still to run in the release prep.
 `next release none` is a valid part of a `yes` (nothing is due); `<version>` is
 `?` when there is no `release-plan`.
 
@@ -194,6 +218,9 @@ that did not run and why. The table is the evidence; a verdict without it is not
      - `yes` + red → **missed**, loudly, and the incident row for the problem record of the
        ai-scrum plugin (`docs/problems/release-readiness.md` in its repository), ready to paste:
        `| I? | <date> | <project> <run link> | <step>: <first error line> | releasable: yes · <sha> | ? | — |`.
+       Where the red step is one the record lists under `not_run` with `"scope":"sprint"`, the
+       line says `missed — outside the sprint scope: <step>` and there is no incident row: the
+       sprint left that suite to the release prep, and the PR ran it first.
      - `NO` / `UNVERIFIED` + green → **not confirmed**: GitHub passed what the check refused (a
        flaky test that held, a step that was stricter here). Counted, because a check that cries
        wolf gets ignored.
@@ -265,6 +292,10 @@ it could not map — plus F3c's `== static` lines, which it reads in the same pa
   `.circleci/config.yml`) the same way: the jobs a merge request runs, and the jobs a push to the
   release branch runs. No CI configuration at all: the lanes are the profile's `build`, `test`,
   `lint`, `typecheck`, and the verdict says `no CI configuration — profile suites`.
+- **The flows.** The profile's `e2e` and `e2e-all`, each if set and not `none`. A workflow step
+  that runs one of them — the same command, or the script it names — is class `flows` instead
+  of `run`. A flow suite no workflow runs is not part of the plan: this command rebuilds the
+  pipelines, and running everything the project has is the release prep's job.
 - **Per job:** `runs-on` (the OS), `if:` (a job that does not run for this event is not part of
   the lane), `continue-on-error: true` or a job the workflow marks as advisory → its steps are
   **advisory**: they run, and a red one is a warning, never NO. A job that is skipped when nothing
@@ -274,6 +305,9 @@ it could not map — plus F3c's `== static` lines, which it reads in the same pa
     step's and job's `env:` minus every `secrets.*` value, and `${{ … }}` expressions resolved as
     the event would (`github.ref_name` → the release branch, empty `inputs.*`). `shell: pwsh` /
     `powershell` / `bash` / `cmd` decides the interpreter. **Blocking** unless advisory.
+  - `flows` — a full flow suite (above). Empty argument: it runs like a `run` step and is
+    **blocking**, with the profile's `e2e-cleanup` before it. `sprint`: `not run — full flows
+    are the release prep's`, counted in the verdict line and not against it.
   - `install` — the dependency install (`npm ci`, `pnpm install --frozen-lockfile`,
     `dotnet restore`, `pip install -r …`, `bundle install`, `cargo fetch`, `go mod download`). It
     runs first, once for all lanes, and it is the **gate**: when it fails, every later step is
@@ -310,7 +344,8 @@ it could not map — plus F3c's `== static` lines, which it reads in the same pa
   lanes is one install, lane `pr+release`; `npm test` in both is one step). That is about the
   workflow's own commands: a release script that tests and packages inside its dry run is still
   one step of its own — what it runs internally is the release's, and it has to pass there too. Order: install, then the PR lane in
-  workflow order, then the release lane: plan, dry run. A step whose input another step produces
+  workflow order, then the release lane: plan, dry run; the `flows` steps last, wherever their
+  lane is — they are the long part, and everything cheaper has its result first. A step whose input another step produces
   comes after it (a smoke of the packaged app after the package step).
 - **`run.sh`**, bash (Git Bash on Windows), from this shape — the agent fills in the steps and the
   host-specific lines, nothing else:
@@ -452,7 +487,7 @@ place.
 - B7's record line.
 - **The record.** Append one line to `<records>` (B7; `mkdir -p` its folder) — after F2 only,
   so never for `release-verify: none` or a run that had no merge:
-  `{"at":"<UTC ISO time>","sprint":"<SNN or null>","head":"<sha>","head_tree":"<tree>","base":"<origin/release-branch sha>","merge_tree":"<tree>","release_branch":"<name>","verdict":"yes|NO|UNVERIFIED","version":"<planned or null>","level":"<level or null>","steps":<blocking steps>,"red":["<step>",…],"not_run":["<step>",…]}`
+  `{"at":"<UTC ISO time>","sprint":"<SNN or null>","scope":"full|sprint","head":"<sha>","head_tree":"<tree>","base":"<origin/release-branch sha>","merge_tree":"<tree>","release_branch":"<name>","verdict":"yes|NO|UNVERIFIED","version":"<planned or null>","level":"<level or null>","steps":<blocking steps>,"red":["<step>",…],"not_run":["<step>",…]}`
   — written by the shell (`printf … >> <records>`), the time from `date -u`, never typed. It is
   what the next run's B7 compares with GitHub; it is inside `.git`, not a repository file.
 - **The trail's `done` line** (`## Trail`), with the verdict line exactly as reported — also when
@@ -509,7 +544,11 @@ Only in full mode, and only when no sprint runs this command (`<sprint>` is `-`,
 - **Each step once.** The only re-run is the isolated re-run of a failed test that tells red from
   flaky. After a fix, the whole command runs again — on the new `HEAD`, a new merge.
 - **The verdict follows the rules above, not a judgment.** A red blocking step is NO however small
-  it looks; a blocking step that did not run is UNVERIFIED however unlikely it is to fail.
+  it looks; a blocking step that did not run is UNVERIFIED however unlikely it is to fail — the
+  `flows` steps of `sprint` scope excepted, which are left out by design and counted in the
+  verdict line.
+- **With the argument `sprint` the full flow suites are never started**, not even "to make
+  the verdict complete". Without an argument they run where a pipeline runs them.
 - **A green run is not the release.** What the run cannot show by construction — a release job's
   first run, the order inside a job, a token on a building step — is read from the workflow files
   (F3c) and reported even when every step was green. Never sum a report up as "nothing in the

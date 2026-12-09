@@ -12,6 +12,42 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **A sprint no longer ends with every flow.** `/sprint` phase 2b runs `build`, the full `test`
+  and the new `e2e-core` — the flows of the core journeys — once, as one background run. The
+  full `e2e` and `e2e-all` are left to the release prep (`/release-prep`, tech-rules), before a
+  release. Measured before: a sprint end of 70 minutes, 16 of them the one full flow run and 48
+  the repair after it.
+- **The sprint tracks how long its gate takes; it does not act on it.** New profile key
+  `gate-budget` (minutes, default 10) is what the gate should take. A runner script writes
+  every step into `progress.md` with its minutes (`· gate · e2e-core · 7 min · done`), and the
+  record in `sprint.md` starts with `Gate: 13 of 10 min · over budget`. A slow gate still
+  finishes — only a hang is stopped, at twice the budget — and nobody is asked about it:
+  `/roadmap check` turns a gate over its budget into an advice line ending in
+  `/solution-architect`, whose review has the test engineer say which tests cost the time.
+- **A red gate gets one repair, with a hard limit.** One agent for all failures, at most
+  `gate-budget` minutes, enforced by the runner. It may run only the failing test files, each
+  at most twice: once unchanged (green now is `flaky`, and a flaky flow is quarantined) and
+  once after a fix from the sprint's diff. No bisect, no run at the sprint's base, no suite or
+  slice, no second attempt. A test still red is a merge blocker and a story draft for the next
+  sprint. The verdict `pre-existing` is gone.
+- **`/release-check sprint`** is what `/sprint` now runs as its last step: the same check
+  without the full flow suites, named in the verdict line (`· flows left to the release prep:
+  <n>`) and in the record (`"scope":"sprint"`). A PR that then goes red on one of them is
+  reported as `missed — outside the sprint scope`. `/release-check` without an argument is
+  unchanged.
+- **`/sprint` starts the solution architect itself.** When the roadmap check at a sprint's end
+  leaves an advice line ending in `/solution-architect` that is newer than the last solution
+  review — stories since the last one, a phase done, a gate over its budget — and the project
+  has the tech-rules skill, phase 4 runs it unattended (`auto`, one Opus agent) before the
+  release check and commits its review and story drafts with the roadmap check. A review that
+  changes the profile, assumed a decision or commissions a specialist leaves one `do` card;
+  nothing of it is applied for you. New profile key `architect-auto` (default `true`; `false`
+  keeps the advice line only).
+- **After updating:** `/ai-scrum:setup` adds `gate-budget: 10` and offers `e2e-core` where it
+  finds a core script or tag (`test:core`, `--grep @core`). Without `e2e-core` a sprint ends
+  with `build` and `test` only; `/roadmap check` says so, and naming the core flows is the
+  solution architect's job, not a question setup asks you.
+
 ## 4.16.0 — 2026-12-09
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

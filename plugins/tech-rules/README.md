@@ -37,7 +37,7 @@ flowchart LR
 | review a C# diff | `/dotnet-review [staged \| branch \| <path>]` | ⌨️ |
 | clean up a slow or flaky test suite, or one that is red only when the PC is busy | `/test-review` → report: delete / merge / move / fix | ⌨️ |
 | know whether you can release | `/release-prep` → report with GO / NO-GO | ⌨️ |
-| decide which gates fit the project's stage (prototype → live) - it also notices a gate people work around and sends the test engineer | `/solution-architect` | ⌨️ |
+| decide which gates fit the project's stage (prototype → live) - it also evaluates the sprints since its last review, and sends the test engineer when a gate is worked around or runs over its time budget; with `auto` it asks nothing, which is how ai-scrum's `/sprint` starts it by itself | `/solution-architect` | ⌨️ |
 
 ## What you get — by stack
 

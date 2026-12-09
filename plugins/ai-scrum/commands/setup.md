@@ -58,13 +58,15 @@ Establish the current state cheaply — Glob/Grep and targeted reads, do not rea
    `pytest -q` (+ `ruff check .` if configured); `info.json` + `*.lua` → Factorio mod,
    usually `none` for build/test; `Cargo.toml` → `cargo build` + `cargo test`;
    `go.mod` → `go build ./...` + `go test ./...`.
-   Also look for the narrow and broad gate keys (`test-story`, `e2e-story`, `e2e-all` in the
+   Also look for the gate keys (`test-story`, `e2e-story`, `e2e-all`, `e2e-core` in the
    profile template): Vitest → `test-story: npx vitest run --changed HEAD`, Jest →
    `npx jest --onlyChanged`, `pytest-picked`/`pytest-testmon` in the dependencies →
    `pytest -q --picked` / `pytest -q --testmon`, otherwise `none`; a Playwright config →
    `e2e-story: npx playwright test {files}`; a script that runs one flow by name
    (`ui:flow`, `e2e:flow`) → `npm run <script> -- {test}`; a script that runs every flow
-   (`ui:flows`, `e2e:flows`) next to a separate `e2e` → `e2e-all`. No match → `none`.
+   (`ui:flows`, `e2e:flows`) next to a separate `e2e` → `e2e-all`; a script or a tag that
+   runs the core flows only (`test:core`, `e2e:core`, `e2e:smoke`, a `@core` or `@smoke` tag
+   in the e2e files → `<e2e runner> --grep @core`) → `e2e-core`. No match → `none`.
 5b. **Release** — the `## Release` keys of the profile template, read from the CI configuration
    and the scripts, never guessed:
    - `release-branch`: the branch a release workflow's `push` trigger names
@@ -161,9 +163,11 @@ Cover, in this order of importance:
 
    `core-journeys` is asked only from `stable` on, and only when `ui-acceptance-required` is
    `core`: a short `;`-separated list, the solution review's list as the recommendation.
-   `tech-debt-limit` (10), `architect-review-every` (20) and `architecture-path`
-   (`docs/architecture`) are written with their defaults without a question and named in the
-   report — they are tuning, not decisions.
+   `tech-debt-limit` (10), `architect-review-every` (20), `architect-auto` (`true`) and
+   `architecture-path` (`docs/architecture`) are written with their defaults without a question
+   and named in the report — they are tuning, not decisions. For `architect-auto` the report
+   says what it does: `/sprint` starts the solution architect itself when its roadmap check
+   newly asks for a review, one Opus agent, and `false` turns that off.
    **On an update** a profile without `stage` has run as `live` so far: offer the detected
    stage and `live` ("keep everything as it is") side by side, the detected one recommended
    only when it is lower and the survey shows the gates would answer `none`/`UNVERIFIED`
@@ -178,11 +182,18 @@ Cover, in this order of importance:
    actions. If the project has a user-facing surface but no such suite, say so plainly in the
    report — the first sprint touching that surface has to build the harness, and until it
    exists those criteria can only be covered a level below the real path.
-1c. **Narrow and broad gate** — `test-story`, `e2e-story`, `e2e-all` (see their comment in
-   the profile template). `/build` runs `test-story` and `e2e-story` instead of the full
-   `test`/`e2e` per story; `/sprint` runs full `test`, full `e2e` and `e2e-all` once after the
-   last story. All three are optional, and `none` keeps the old behaviour: full suites per
-   story. Offer the detected suggestion or `none`, bundled in one question per key. **On an
+1c. **The three gates** — `test-story`, `e2e-story`, `e2e-all`, `e2e-core` (see their comment
+   in the profile template). `/build` runs `test-story` and `e2e-story` instead of the full
+   `test`/`e2e` per story; `/sprint` runs `build`, the full `test` and `e2e-core` once after
+   the last story and tracks its minutes against `gate-budget`; the full `e2e` and `e2e-all`
+   run only in the release prep, before a release. All four are optional: `none` for the
+   first two means full suites per story, `none` for `e2e-core` that the sprint's gate runs no
+   flow at all. `e2e-core` is offered only where the survey found a command for it; without
+   one it is written as `none` and the report says what follows — the sprint gate runs
+   `build` and `test` only, and which flows are core is the solution architect's to say
+   (`/solution-architect`; the next setup offers its review's profile diff). Never ask the
+   user to pick the core flows here. `gate-budget` is not asked either: write `10` when the
+   key is missing, name it in the report, and never replace a value the profile has. Offer the detected suggestion or `none`, bundled in one question per key. **On an
    update these are the keys an older profile lacks — offer them, never fill them in
    silently, and never replace a value the profile already has**, placeholder excepted. An
    answer left open becomes `none`. Do not offer `e2e-story` while `e2e` is `none`. When the
@@ -203,7 +214,7 @@ Cover, in this order of importance:
    is the path(s) of shared fixtures, builders and fakes that `/build` pastes into every
    deliverable prompt; suggest a folder you can see (`tests/support/`, `tests/helpers/`,
    `tests/fixtures/`, `test/utils/`), else `none`. `e2e-quarantine` is the expected-failure list
-   the `e2e-all` runner reads and `/sprint`'s regression gate writes; do not offer it while
+   the e2e runner reads and `/sprint`'s regression gate writes; do not offer it while
    `e2e-all` and `e2e` are both `none`, and never invent a file — if the project has no such
    list yet, `none`. **On an update these are keys an older profile lacks — offer them, never
    fill them in silently, and never replace a value the profile already has**, placeholder
