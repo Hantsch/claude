@@ -68,6 +68,11 @@ export function ProjectTile({
             <Chip tone="muted">no ai-scrum</Chip>
           )}
           {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
+          {(scrum?.intakeOpen ?? 0) > 0 && (
+            <Chip tone="info" title="Ideas waiting in the project's intake">
+              {plural(scrum?.intakeOpen ?? 0, 'idea')}
+            </Chip>
+          )}
           {project.needsMe && (
             <Chip tone="warn" title={needsTitle(project)}>
               needs you

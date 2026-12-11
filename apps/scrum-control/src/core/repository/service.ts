@@ -106,6 +106,8 @@ export class RepositoryService {
   /** The last measurement per project key; it outlives a rescan. */
   private readonly storage = new Map<string, StorageSummary>();
   private measuring: Promise<void> | null = null;
+  /** The last read of each project with ai-scrum, by project key: what the bridge builds its report from. */
+  private readonly snapshots = new Map<string, Snapshot>();
   private state: RepoState;
   private lastEmitted = '';
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -185,6 +187,7 @@ export class RepositoryService {
     if (known === undefined || this.disposed) return;
     const { project } = await this.readFolder(known.path, known);
     this.replaceProject(project);
+    this.emitter.emit('scanned');
   }
 
   getState(): RepoState {
@@ -192,6 +195,23 @@ export class RepositoryService {
       ...this.state,
       suggestions: this.state.roots.length === 0 ? suggestRoots(this.safeKnownPaths()) : [],
     };
+  }
+
+  /** The projects read by the last full pass, with their snapshots; null until one has finished. For the bridge. */
+  getSnapshots(): { key: string; name: string; path: string; snapshot: Snapshot }[] | null {
+    if (this.state.scannedAt === null) return null;
+    const out: { key: string; name: string; path: string; snapshot: Snapshot }[] = [];
+    for (const project of this.state.projects) {
+      const snapshot = this.snapshots.get(project.key);
+      if (snapshot !== undefined) out.push({ key: project.key, name: project.name, path: project.path, snapshot });
+    }
+    return out;
+  }
+
+  /** A full pass has finished and its projects are in `getSnapshots`. */
+  onScanned(listener: () => void): () => void {
+    this.emitter.on('scanned', listener);
+    return () => this.emitter.off('scanned', listener);
   }
 
   getProject(key: string): RepoProject | undefined {
@@ -206,7 +226,10 @@ export class RepositoryService {
     const trimmed = path.replace(/[\\/]+$/, '');
     const known = this.getProject(normalizePathKey(trimmed));
     const { project, snapshot } = await this.readFolder(trimmed, known);
-    if (known !== undefined && !this.disposed) this.replaceProject(project);
+    if (known !== undefined && !this.disposed) {
+      this.replaceProject(project);
+      this.emitter.emit('scanned');
+    }
     // The page shows the last figure at once; a stale one is measured behind it.
     const measuredAt = project.storage?.measuredAt ?? Number.NEGATIVE_INFINITY;
     if (project.hasScrum && this.now() - measuredAt >= PAGE_STORAGE_TTL_MS) void this.measure(project.path);
@@ -342,6 +365,9 @@ export class RepositoryService {
       scanning: this.again,
     };
     this.emitIfChanged();
+    const known = new Set(results.map((project) => project.key));
+    for (const key of this.snapshots.keys()) if (!known.has(key)) this.snapshots.delete(key);
+    this.emitter.emit('scanned');
     this.measureStale();
   }
 
@@ -397,6 +423,8 @@ export class RepositoryService {
     try {
       const snapshot = await this.scanFn(this.reader, found.path, now);
       project.hasScrum = snapshot.hasScrum;
+      if (snapshot.hasScrum) this.snapshots.set(found.key, snapshot);
+      else this.snapshots.delete(found.key);
       if (snapshot.hasScrum) {
         project.scrum = summarize(snapshot, { now, hasWorkingSession: false });
         project.storage = this.storage.get(found.key) ?? null;

@@ -31,10 +31,14 @@ possible, record it as a story or follow-up and name it in the commit message.
   What the app needs from a format - to read it, or to write a card's answer - is added there as
   a pure function with a test in the mod's suite, and the mod's own tests
   (`claude plugin test plugins/scrum-cockpit`) must still pass.
-- **One write, one removal.** The app writes one thing into a project: the answer of a card -
-  `status:` and the lines under `## Answer` of a file in the project's cards folder (CONCEPT
+- **Two writes, one removal.** The app writes two things into a project. One is the answer of a
+  card - `status:` and the lines under `## Answer` of a file in the project's cards folder (CONCEPT
   §11). Only `src/main/cards.ts` does it, for a card named by project and id, after reading the
-  file again. And it removes one kind of thing, only when the owner asks: history of the ai-scrum
+  file again. The other is a new intake file for an idea the owner released at the court (CONCEPT
+  §15): the file `intakeFile` (the one parser) names, created exclusively in the intake folder
+  (the profile's `intake-path`) of a project the owner ticked for the bridge, only where ai-scrum's
+  intake README is already there. Only `src/main/intake.ts` does it; it never overwrites, changes
+  or removes an intake file, never makes a folder and never commits. And the app removes one kind of thing, only when the owner asks: history of the ai-scrum
   files, moved to the bin (CONCEPT §14). Only `src/main/cleanup.ts` does it, with
   `shell.trashItem`, for items main selected from a read made for that call - the renderer names
   kinds and an age, never a path. Nothing is unlinked and nothing is cleaned up by itself.
@@ -58,8 +62,15 @@ possible, record it as a story or follow-up and name it in the commit message.
 - **Identity.** Nothing the app writes may collide with claude-control (data dir, AppUserModelId,
   toast scheme, autostart entry, update stage) — see CONCEPT §1. Fixture paths that merely
   contain `claude-control` as a folder name are test data, not identity.
-- **Network.** The self-update check (on by default, can be turned off in Settings) and the
-  opt-in exact-context-window lookup are the only two requests that ever go out (CONCEPT §10).
+- **Network.** The self-update check (on by default, can be turned off in Settings), the
+  opt-in exact-context-window lookup and the opt-in bridge to the owner's kingdom are the only
+  three requests that ever go out (CONCEPT §10, §15). The bridge is off until the owner switches
+  it on and ticks a project; it sends only the contract's fields of the ticked projects
+  (`core/bridge/report.ts`, a pure function) to the one configured address, and only
+  `main/bridge.ts` does it. What it takes back and acts on is the list of ideas the owner released
+  (`core/bridge/ideas.ts` checks it): each becomes an intake file by the one writer above. The contract is a copy of the Kingdom's
+  `packages/shared/src/bridge/bridge.ts` (the source of truth; copy it again, do not edit it
+  here). The key lives only in the OS's protected storage; certificate checks are never switched off.
 - **A project is named by its key.** The renderer never sends a filesystem path to main; main
   resolves a key in its own lists (the active projects, then the repository folders).
 - **`core/` never imports Electron.** Electron lives in `src/main/`; the renderer is a pure view.

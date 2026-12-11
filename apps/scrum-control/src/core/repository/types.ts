@@ -253,6 +253,16 @@ export interface StoryView {
   sprintState: SprintState | null;
 }
 
+/** An idea waiting in the project's intake: not yet taken into a story, not dropped. */
+export interface IntakeView {
+  id: string;
+  title: string;
+  /** Where it came from, as the file says (`Kingdom, the King`). */
+  source: string;
+  /** The date the file gives, null without one. */
+  created: string | null;
+}
+
 /** What the project page shows of a project's ai-scrum state. */
 export interface ProjectScrumDetail {
   stage: { name: string; isDefault: boolean };
@@ -266,6 +276,8 @@ export interface ProjectScrumDetail {
   stories: StoryView[];
   storiesDone: number;
   openTopics: string[];
+  /** The open intake items, in the court's order (the parser's). */
+  intake: IntakeView[];
 }
 
 /** A fresh read of one project folder. */

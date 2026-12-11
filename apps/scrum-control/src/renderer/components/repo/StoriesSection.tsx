@@ -358,3 +358,33 @@ export function NextSprintsSection({
     </Section>
   );
 }
+
+/** The ideas waiting in the project's intake (the court's, or typed by hand): title, where it came from, when. Shown only while one waits. */
+export function IntakeSection({ detail }: { detail: ProjectScrumDetail | null }): React.JSX.Element | null {
+  const items = detail?.intake ?? [];
+  if (items.length === 0) return null;
+  return (
+    <Section title="Ideas waiting" aside={<span className="rp-faint tabular">{items.length}</span>}>
+      <div className="rp-table rp-intake" role="table" aria-label="Open intake items">
+        <div className="rp-tr rp-th" role="row">
+          <span role="columnheader">Idea</span>
+          <span role="columnheader">Source</span>
+          <span role="columnheader">Date</span>
+        </div>
+        {items.map((item) => (
+          <div key={item.id} className="rp-tr" role="row">
+            <span className="ellipsis" role="cell" title={item.title}>
+              {item.title}
+            </span>
+            <span className="ellipsis rp-faint" role="cell" title={item.source}>
+              {item.source === '' ? '-' : item.source}
+            </span>
+            <span className="tabular rp-faint" role="cell">
+              {item.created ?? '-'}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}

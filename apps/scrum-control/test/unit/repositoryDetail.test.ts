@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectDetail } from '../../src/core/repository/detail.ts';
+import { summarize } from '../../src/core/scrum/summarize.ts';
 import { scan } from '../../src/core/scrum/parser.ts';
 import type { Snapshot, Sprint, Story } from '../../src/core/scrum/parser.ts';
 import { createFsReader } from '../../src/core/scrum/reader.ts';
@@ -179,5 +180,27 @@ describe('projectDetail on hand-built snapshots', () => {
       },
     ]);
     expect(detail).toMatchObject({ storiesDone: 12, sprintsDone: 4, openTopics: ['a', 'b'], phase: 'Build' });
+  });
+
+  it('lists the open intake items with title, source and date, and leaves out what was taken or dropped', async () => {
+    const item = (id: string, status: 'open' | 'taken' | 'dropped') => ({
+      id,
+      path: `docs/intake/${id}.md`,
+      title: `Idea ${id}`,
+      status,
+      source: 'Kingdom, the King',
+      created: '2026-12-10',
+      story: status === 'taken' ? '620' : null,
+      rank: null,
+      text: 'secret text of the idea',
+    });
+    const snap = await withParts({ intake: [item('a', 'open'), item('b', 'taken'), item('c', 'dropped'), { ...item('d', 'open'), created: null }] });
+    const detail = projectDetail(snap);
+    expect(detail.intake).toEqual([
+      { id: 'a', title: 'Idea a', source: 'Kingdom, the King', created: '2026-12-10' },
+      { id: 'd', title: 'Idea d', source: 'Kingdom, the King', created: null },
+    ]);
+    expect(JSON.stringify(detail.intake)).not.toContain('secret text');
+    expect(summarize(snap, { now: 0, hasWorkingSession: false }).intakeOpen).toBe(2);
   });
 });

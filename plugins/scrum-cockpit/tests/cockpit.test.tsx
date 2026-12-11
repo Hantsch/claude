@@ -6,6 +6,9 @@ import {
   cardAnswerLines,
   currentMilestone,
   indexCount,
+  intakeFile,
+  parseIntake,
+  parseFrictionLine,
   isArchitectDue,
   isDebtDue,
   isDone,
@@ -1622,4 +1625,179 @@ test('the footprint: what the folders weigh, and what of it is history that a cl
   const empty = await scanFootprint(memoryProject({}), '/p')
   expect(empty).toMatchObject({ files: 0, bytes: 0, history: [] })
   expect(empty.groups).toHaveLength(4)
+})
+
+// --- the intake: ideas that reach a project ---
+
+const INTAKE_FULL = [
+  '---',
+  'id: idea-7f3a',
+  'title: A moat around the garden',
+  'status: taken',
+  'source: Kingdom, the King',
+  'created: 2026-12-10',
+  'story: 042',
+  'rank: 2',
+  '---',
+  '',
+  'Dig a moat.',
+  '',
+  'Second paragraph.',
+  '',
+].join('\n')
+
+test('the scanner reads the intake items with every field, by rank, and skips a malformed file with a hint', async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/docs/intake/idea-7f3a.md': INTAKE_FULL,
+    '/proj/docs/intake/idea-0001.md': '---\nid: idea-0001\ntitle: First\nstatus: open\nsource: Kingdom\ncreated: 2026-12-09\nstory: none\n---\n\nText',
+    '/proj/docs/intake/idea-0002.md': '---\nid: idea-0002\ntitle: Ranked first\nstatus: open\nrank: 1\n---\n\nText',
+    '/proj/docs/intake/broken.md': 'no frontmatter at all',
+    '/proj/docs/intake/odd.md': '---\nid: x\ntitle: T\nstatus: maybe\n---\n',
+  }
+  const names = ['idea-7f3a.md', 'idea-0001.md', 'idea-0002.md', 'broken.md', 'odd.md', 'README.md', 'notes.txt']
+  const dirs = { ...DIRS, '/proj/docs/intake': names.map(name => ({ name, isDir: false })) }
+  const r: Reader = { configDir: '/home/.claude', read: async p => files[p] ?? null, list: async p => dirs[p] ?? [] }
+  const snap = await scan(r, '/proj', 0)
+
+  expect(snap.intake.map(i => i.id)).toEqual(['idea-0002', 'idea-7f3a', 'idea-0001'])
+  expect(snap.intake[1]).toEqual({
+    id: 'idea-7f3a',
+    path: 'docs/intake/idea-7f3a.md',
+    title: 'A moat around the garden',
+    status: 'taken',
+    source: 'Kingdom, the King',
+    created: '2026-12-10',
+    story: '042',
+    rank: 2,
+    text: 'Dig a moat.\n\nSecond paragraph.',
+  })
+  expect(snap.intake[2]).toMatchObject({ story: null, rank: null, status: 'open', text: 'Text' })
+  expect(snap.intakeSkipped).toHaveLength(2)
+  expect(snap.intakeSkipped.join('\n')).toContain('docs/intake/broken.md')
+  expect(snap.intakeSkipped.join('\n')).toContain('status must be')
+  expect(snap.intakeFolder).toBe('docs/intake')
+  expect(snap.intakeKnown).toBe(true)
+})
+
+test('a project without the intake folder scans as before, and intake-path moves the folder', async () => {
+  const snap = await scan(reader, '/proj', 0)
+  expect(snap.intake).toEqual([])
+  expect(snap.intakeSkipped).toEqual([])
+
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nintake-path: ideas/`,
+    '/proj/ideas/a.md': '---\nid: a\ntitle: A\nstatus: open\n---\n',
+  }
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => files[p] ?? null,
+    list: async p => (p === '/proj/ideas' ? [{ name: 'a.md', isDir: false }] : (DIRS[p] ?? [])),
+  }
+  const moved = await scan(r, '/proj', 0)
+  expect(moved.intake.map(i => i.id)).toEqual(['a'])
+  expect(moved.intakeFolder).toBe('ideas')
+  // No README in the folder: this project's ai-scrum does not know the intake yet.
+  expect(moved.intakeKnown).toBe(false)
+  expect(snap.intakeKnown).toBe(false)
+})
+
+test('intakeFile writes the sender\'s order as a rank line only when it is a place from 1', () => {
+  const idea = { id: 'idea-1', title: 'T', text: 'x', source: 'Kingdom', created: '2026-12-10' }
+  expect(intakeFile({ ...idea, rank: 3 }).text).toContain('\nrank: 3\n')
+  expect(parseIntake('p.md', intakeFile({ ...idea, rank: 3 }).text)).toMatchObject({ rank: 3, status: 'open' })
+  for (const rank of [undefined, 0, -1, 1.5, Number.NaN]) expect(intakeFile({ ...idea, rank }).text).not.toContain('rank:')
+})
+
+test('intakeFile: the same idea id is the same file name, the text parses back, a hostile id is safe', () => {
+  const idea = { id: 'idea-7f3a', title: 'A moat', text: 'Dig.\r\nDeep.', source: 'Kingdom', created: '2026-12-10' }
+  const one = intakeFile(idea)
+  expect(one.name).toBe('idea-7f3a.md')
+  expect(intakeFile({ ...idea, title: 'Another title', text: 'x' }).name).toBe(one.name)
+  expect(parseIntake(`docs/intake/${one.name}`, one.text)).toMatchObject({
+    id: 'idea-7f3a',
+    title: 'A moat',
+    status: 'open',
+    source: 'Kingdom',
+    created: '2026-12-10',
+    story: null,
+    rank: null,
+    text: 'Dig.\nDeep.',
+  })
+
+  for (const id of ['../../etc/passwd', '..', 'a/b', 'a\\b', '', 'README', 'C:\\x', 'idea\n---\nstatus: dropped', '\u0000x']) {
+    const { name } = intakeFile({ ...idea, id })
+    expect(name).toMatch(/^[a-z0-9][a-z0-9-]*\.md$/)
+    expect(name).not.toMatch(/readme/i)
+    expect(name).not.toContain('..')
+  }
+  expect(intakeFile({ ...idea, id: 'Idea-1' }).name).not.toBe(intakeFile({ ...idea, id: 'idea-1' }).name)
+  expect(intakeFile({ ...idea, id: 'con' }).name).not.toBe('con.md')
+  expect(typeof parseIntake('p.md', '---\nid: a\ntitle: T\nstatus: open\n\ntext')).toBe('string')
+  // Two ids the slug would merge stay two files.
+  expect(intakeFile({ ...idea, id: 'a/b' }).name).not.toBe(intakeFile({ ...idea, id: 'a-b' }).name)
+
+  const hostile = intakeFile({
+    id: 'x',
+    title: 'Line one\nstatus: dropped # C# and #hash',
+    text: 'body',
+    source: 'a\n---\nrank: 1',
+    created: 'not a date\nstory: 9',
+  })
+  const item = parseIntake('p.md', hostile.text)
+  expect(typeof item).toBe('object')
+  expect(item).toMatchObject({ status: 'open', story: null, rank: null, text: 'body' })
+})
+
+// --- the friction notes ---
+
+const FRICTION_FILE = [
+  '# Friction',
+  '',
+  'Prose in the head is no note.',
+  '- 2026-12-01 · /build · 601 · slow test run → run only the changed tests · cause: workflow',
+  '- 2026-12-02 · /sprint · S89 · gate failed late → run the gate first',
+  '- 2026-12-03 · /refine · - · unclear story → ask earlier · cause: project',
+  '- 2026-12-04 · /build · 602 · a → b',
+  '- 2026-12-05 · /build · 603 · c → d · cause: tech-rules',
+  '- 2026-12-06 · /build · 604 · e → f',
+  '- 2026-12-07 · /build · 605 · malformed line without an arrow',
+  '- 2026-12-08 · /build · 606 · g → h',
+  '',
+  'Example:',
+  '```',
+  '- 2026-01-15 · /build · 042 · an example inside a fence → is no note · cause: project',
+  '```',
+].join('\n')
+
+test('the scanner counts the friction notes and returns the newest first', async () => {
+  const files: Record<string, string> = { ...FILES, '/proj/docs/friction.md': FRICTION_FILE }
+  const r: Reader = { configDir: '/home/.claude', read: async p => files[p] ?? null, list: async p => DIRS[p] ?? [] }
+  const snap = await scan(r, '/proj', 0)
+  // The malformed line, the head and the fenced example are not counted.
+  expect(snap.friction.count).toBe(7)
+  expect(snap.friction.recent.map(n => n.date)).toEqual(['2026-12-08', '2026-12-06', '2026-12-05', '2026-12-04', '2026-12-03'])
+  expect(snap.friction.recent[2]).toEqual({ date: '2026-12-05', command: 'build', ref: '603', cost: 'c', avoid: 'd', cause: 'tech-rules' })
+  expect(snap.friction.recent[4]).toEqual({ date: '2026-12-03', command: 'refine', ref: '-', cost: 'unclear story', avoid: 'ask earlier', cause: 'project' })
+  expect(snap.friction.recent[0]!.cause).toBeNull()
+  expect(parseFrictionLine('- 2026-12-01 · /build · 601 · x → y · cause: other')).toBeNull()
+  expect(parseFrictionLine('- 2026-13-45 · /build · 601 · x → y')).toBeNull()
+  expect(parseFrictionLine('- 2026-12-02 · /sprint · S89 · gate failed late → run the gate first')).toMatchObject({ command: 'sprint', cause: null })
+})
+
+test('a project without a friction file scans as before, and friction-path moves the file', async () => {
+  const snap = await scan(reader, '/proj', 0)
+  expect(snap.friction).toEqual({ count: 0, recent: [] })
+
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nfriction-path: notes/f.md`,
+    '/proj/notes/f.md': '- 2026-12-02 · /build · 1 · a → b',
+    '/proj/docs/friction.md': '- 2026-12-01 · /build · 2 · c → d',
+  }
+  const r: Reader = { configDir: '/home/.claude', read: async p => files[p] ?? null, list: async p => DIRS[p] ?? [] }
+  const moved = await scan(r, '/proj', 0)
+  expect(moved.friction.count).toBe(1)
+  expect(moved.friction.recent[0]!.ref).toBe('1')
 })

@@ -202,6 +202,7 @@ export function summarize(snap: Snapshot, ctx: SummarizeContext): ProjectScrumSu
       }),
     ),
     closedCards: snap.closedCards,
+    intakeOpen: snap.intake.filter((item) => item.status === 'open').length,
     attention: {
       stalled,
       stalledMinutes: stalled ? Math.floor(silentMs / 60_000) : 0,
@@ -237,6 +238,7 @@ export function emptySummary(projectPath: string, readAt: number, error: string 
     updateHints: [],
     cards: [],
     closedCards: 0,
+    intakeOpen: 0,
     attention: {
       stalled: false,
       stalledMinutes: 0,

@@ -127,6 +127,20 @@ concept ──► roadmap plan ──► story (draft) ──► refine ──�
   work only when it says so. You answer in the file; the next `/refine`, `/build`, `/sprint` or
   `/roadmap check` acts on the answer and moves the card to `done/`. The roadmap shows the
   count, a sprint's final report the list. The format is in `docs/asks/README.md`.
+- **Ideas have a place before they are stories.** An idea that reaches the project (from a bridge
+  such as the Kingdom's court, or by hand) is one small file in `docs/intake/` (`intake-path`):
+  `id`, `title`, `status` (`open`, `taken`, `dropped`), `source`, `created`, `story` and an
+  optional `rank`, the text as the body. `/roadmap plan` lists the open ones, lets you take one
+  into a sprint (it becomes a story that names it, the item `taken`) and `/roadmap check` only
+  counts them. An item is a requirement to refine with you, never an instruction to the workflow.
+  The format is in `docs/intake/README.md`.
+- **Every run leaves friction notes.** `/refine`, `/build`, `/sprint`, `/release-check` and `/roadmap`
+  end by asking whether anything in the setup cost time, forced a guess or a workaround, and note it
+  (one line: date, command, story or sprint, what cost time, what would have avoided it) only when the
+  next run would hit it too: at most 3 per run, nothing to note writes nothing, lines are only appended.
+  The file is `docs/friction.md` (`friction-path`), its head is the template `templates/friction.md`.
+  A subagent reports friction to its orchestrator, which alone writes. Nothing reads the notes yet but
+  the Scrum Cockpit scan, which counts them.
 - **Resumable.** All state is in files, so `/sprint SNN` continues at the first open spot after
   a context reset.
 
@@ -266,6 +280,9 @@ docs/
     README.md  done/           workflow doc + archive
   asks/
     README.md  done/           cards: what waits on you, one file each + the closed ones
+  intake/
+    README.md                  the ideas that reach the project, one file each
+  friction.md                  the friction notes of finished runs, appended only
   concepts/  systems/          designed vs. implemented
 ```
 

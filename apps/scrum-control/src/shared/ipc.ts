@@ -294,6 +294,10 @@ export const IPC = {
   openPrototype: 'cc:open-prototype',
   getCleanupPlan: 'cc:get-cleanup-plan',
   cleanUpProject: 'cc:clean-up-project',
+  getBridge: 'cc:get-bridge',
+  changeBridge: 'cc:change-bridge',
+  markBridgeProject: 'cc:mark-bridge-project',
+  fetchBridgeIdeas: 'cc:fetch-bridge-ideas',
 
   // main → renderer (send)
   settingsChanged: 'cc:settings-changed',
@@ -304,10 +308,70 @@ export const IPC = {
   inboxLaterChanged: 'cc:inbox-later-changed',
   activityChanged: 'cc:activity-changed',
   favouritesChanged: 'cc:favourites-changed',
+  bridgeChanged: 'cc:bridge-changed',
   windowStateChanged: 'cc:window-state',
   navigate: 'cc:navigate',
   prototypeRefused: 'cc:prototype-refused',
 } as const;
+
+/** A project the bridge could report: found in the development folders and using ai-scrum. */
+export interface BridgeProjectRow {
+  key: string;
+  name: string;
+  /** Reported to the court. Off by default. */
+  ticked: boolean;
+  /** Marked sensitive: the court treats it as one (an employer's repository, say). */
+  sensitive: boolean;
+}
+
+/** What Settings shows of the bridge. The key never travels to the renderer. */
+export interface BridgeView {
+  address: string;
+  enabled: boolean;
+  hasKey: boolean;
+  /** False when the system has no protected storage: a key is then refused, never kept in the clear. */
+  canKeepKey: boolean;
+  /** The last successful report (ms since the epoch) and the last error, in words. */
+  lastOkAt: number | null;
+  lastError: string | null;
+  projects: BridgeProjectRow[];
+  ideas: BridgeIdeasView;
+}
+
+/** A project an idea could not be written into, and why; the idea stays released at court. */
+export interface BridgeIdeaProblem {
+  project: string;
+  reason: string;
+}
+
+/** How fetching the court's released ideas went since the app started. */
+export interface BridgeIdeasView {
+  /** The last fetch that reached the court (ms since the epoch). */
+  lastAt: number | null;
+  /** Ideas written into projects since the app started. */
+  arrived: number;
+  /** The reason of the last fetch's failure, when it did not reach the court. */
+  error: string | null;
+  problems: BridgeIdeaProblem[];
+}
+
+export interface BridgeChange {
+  address?: string;
+  enabled?: boolean;
+  /** A new key, or `null` to forget it. */
+  key?: string | null;
+}
+
+export interface BridgeMark {
+  ticked?: boolean;
+  sensitive?: boolean;
+}
+
+export interface BridgeResult {
+  ok: boolean;
+  message: string | null;
+  view: BridgeView;
+}
 
 /** Shape exposed on `window.claudeControl` by the preload script. */
 export interface RendererApi {
@@ -345,6 +409,17 @@ export interface RendererApi {
   setFavourite(key: string, isFavourite: boolean): Promise<string[]>;
   onFavouritesChanged(listener: (keys: string[]) => void): () => void;
 
+  // bridge to the court (CONCEPT §15)
+  /** The bridge's settings and the projects it could report; the key itself is never in it. */
+  getBridge(): Promise<BridgeView>;
+  /** Changes the address, the switch or the key (`null` removes it); the answer says why a change was refused. */
+  changeBridge(change: BridgeChange): Promise<BridgeResult>;
+  /** Ticks a project for the bridge, or marks it sensitive. Kept in the app, never written to a project. */
+  markBridgeProject(key: string, mark: BridgeMark): Promise<BridgeView>;
+  /** Reports now and fetches the ideas the court released; the answer is the view after it. */
+  fetchBridgeIdeas(): Promise<BridgeView>;
+  onBridgeChanged(listener: (view: BridgeView) => void): () => void;
+
   // activity
   /** What the session logs say: the Statistics view's numbers and each project's last activity. */
   getActivity(): Promise<ActivityReport>;
@@ -363,7 +438,7 @@ export interface RendererApi {
   // cards
   /**
    * Answers a card: writes the reply under `## Answer` of the card's file and sets
-   * `status: answered`. The one write the app makes into a project (CONCEPT §11).
+   * `status: answered`. One of the two writes the app makes into a project (CONCEPT §11; the other is the intake file, §15).
    */
   answerCard(projectKey: string, cardId: string, reply: CardReply): Promise<CardActionResult>;
   /** Takes an answer back: `status: open`, `## Answer` empty again. */

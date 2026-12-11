@@ -1,0 +1,39 @@
+{
+  "contract": 1,
+  "projects": [
+    {
+      "key": "tt-kingdom",
+      "name": "T&T Kingdom",
+      "sensitive": false,
+      "stage": "stable",
+      "milestone": "M32",
+      "sprints": [
+        { "id": "S88", "title": "The bridge", "status": "in-progress", "storiesDone": 1, "storiesTotal": 5 }
+      ],
+      "stories": [
+        { "id": "614", "title": "ai-scrum keeps the ideas that reach a project", "status": "ready" },
+        { "id": "615", "title": "Scrum Control reports the chosen projects to the court", "status": "draft" }
+      ],
+      "cards": [
+        { "id": "A012", "kind": "decide", "title": "Which gate for the merge?", "holdsWork": true },
+        { "id": "A013", "kind": "look", "title": "Look at the new window", "holdsWork": false }
+      ],
+      "techDebt": 3,
+      "release": "yes",
+      "readAt": "2026-12-10T08:30:00.000Z"
+    },
+    {
+      "key": "private-notes",
+      "name": "Private notes",
+      "sensitive": true,
+      "stage": "prototype",
+      "milestone": null,
+      "sprints": [],
+      "stories": [],
+      "cards": [],
+      "techDebt": 0,
+      "release": "unknown",
+      "readAt": "2026-12-10T08:30:02.000Z"
+    }
+  ]
+}

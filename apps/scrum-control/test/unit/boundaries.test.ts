@@ -23,6 +23,10 @@
  * owner's request it moves history to the bin, from `main/cleanup.ts` only, under a rule of its
  * own below. The prototype viewer (CONCEPT §13) reads a project's prototype pages for a sandboxed
  * frame; its rule below pins that it can read nothing else and reach no network.
+ * The bridge to the court (CONCEPT §15) is the third network exception: `main/bridge.ts` alone sends
+ * the owner's chosen projects' state to the one configured address, under a rule of its own below.
+ * It also fetches the ideas the King released and hands each to `main/intake.ts`, the app's second
+ * writer into a project: a new file in the intake folder, nothing changed, nothing removed.
  */
 
 import { readFile, readdir } from 'node:fs/promises';
@@ -76,8 +80,17 @@ const CARDS = join('main', 'cards.ts');
 const FS_WRITE =
   /\b(writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|mkdir|mkdirSync|mkdtemp|rm|rmSync|rmdir|unlink|unlinkSync|rename|renameSync|utimes|truncate|copyFile|copyFileSync|cp|chmod|chown|symlink|link)\s*\(/;
 
+/** The only file that creates a file in a project besides a card's answer: an idea the court released, into the intake (CONCEPT §15). */
+const INTAKE = join('main', 'intake.ts');
+
 /** The only file that removes anything in a project: history, into the bin (CONCEPT §14). */
 const CLEANUP = join('main', 'cleanup.ts');
+
+/** The only file that talks to the court of the owner's kingdom: the app's third outbound request (CONCEPT §15). */
+const BRIDGE = join('main', 'bridge.ts');
+
+/** The files that may call `fetch(` (N1): the model-window source and the bridge, each under a rule of its own. */
+const FETCH_ALLOWED = [WINDOW_SOURCE, BRIDGE];
 
 /** The only file in `src/main` that starts a program for the owner: VS Code, on a project folder. */
 const VSCODE = join('main', 'vscode.ts');
@@ -139,7 +152,7 @@ describe('architecture boundaries', () => {
       // Only `fetch(`, and only in the allowlisted file (005 D3); every other
       // inline form, and every network module import, still applies to them too.
       const inline =
-        INLINE_OTHER_NETWORK.test(body) || (INLINE_FETCH.test(body) && !NETWORK_FS_ALLOWLIST.includes(rel));
+        INLINE_OTHER_NETWORK.test(body) || (INLINE_FETCH.test(body) && !FETCH_ALLOWED.includes(rel));
       if (rule.test(body) || inline) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
@@ -175,7 +188,70 @@ describe('architecture boundaries', () => {
     expect(body).not.toMatch(/\b(rm|rmdir|unlink|chmod|chown|symlink|copyFile|appendFileSync|createWriteStream)\s*\(/);
   });
 
-  it('three files outside core/ write to disk, and only main/cards.ts writes into a project', async () => {
+  it('main/bridge.ts alone talks to the court: one request, to the configured address, with checks left on (CONCEPT §15)', async () => {
+    const body = await code(join(SRC, BRIDGE));
+
+    // 1. Exactly one call site, and no network module in any import form. The transport is
+    //    Chromium's, loaded by a dynamic import of Electron, so the system's certificates apply.
+    expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
+    expect(body.match(/\bfetch\s*\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/await net\.fetch\(url, \{ \.\.\.init, redirect: 'error' \}\);/);
+    expect(body).toMatch(/await import\('electron'\)/);
+    expect(importsAny(ELECTRON, { subpaths: true }).test(body.replace(/await import\('electron'\)/g, ''))).toBe(false);
+
+    // 2. Every request goes through one call, to the configured origin plus one of the contract's
+    //    three paths; the key goes in one header.
+    expect(body.match(/this\.transport\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/this\.transport\(url, \{/);
+    for (const [url, method] of [['reportUrl', 'POST'], ['ideasUrl', 'GET'], ['confirmUrl', 'POST']]) {
+      expect(body, url).toMatch(new RegExp(`this\\.call\\(connection, ${url}\\(connection\\.origin\\), '${method}'`));
+    }
+    expect(body.match(/this\.call\(/g) ?? []).toHaveLength(3);
+    expect(body.match(/Authorization/g) ?? []).toHaveLength(1);
+
+    // 3. Nothing is sent unless the store says the bridge is on, and a request can neither hang
+    //    nor follow a redirect.
+    expect(body).toMatch(/const connection = this\.store\.connection\(\);\s*if \(connection === null\) \{/);
+    expect(body.indexOf('this.store.connection()')).toBeLessThan(body.indexOf('this.transport('));
+    expect(body).toMatch(/new AbortController\(\)/);
+
+    // 4. The report is built by the pure function and checked against the contract before it leaves.
+    expect(body).toMatch(/buildReport\(/);
+    expect(body.indexOf('checkBridgeReport(report)')).toBeGreaterThan(-1);
+    expect(body.indexOf('checkBridgeReport(report)')).toBeLessThan(body.indexOf('this.send('));
+
+    // 5. The key is in no log: this module and the store print nothing.
+    for (const file of [BRIDGE, join('main', 'bridgeStore.ts')]) {
+      expect(await code(join(SRC, file)), file).not.toMatch(/console\.|process\.std(out|err)/);
+    }
+
+    // 6. Certificate checks are never switched off, anywhere in the app.
+    for (const file of await sourceFiles(SRC)) {
+      expect(await code(file), relative(SRC, file)).not.toMatch(
+        /rejectUnauthorized|NODE_TLS_REJECT_UNAUTHORIZED|ignore-certificate-errors|setCertificateVerifyProc|certificate-error|allow-insecure-localhost/,
+      );
+    }
+
+    // 7. Nobody else makes the report's URL, and the renderer's view of the bridge has no key.
+    const users: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      if (/\breportUrl\(/.test(await code(file))) users.push(relative(SRC, file));
+    }
+    expect(users.sort()).toEqual([BRIDGE, join('core', 'bridge', 'address.ts')].sort());
+    for (const name of ['ideasUrl', 'confirmUrl']) {
+      const callers: string[] = [];
+      for (const file of await sourceFiles(SRC)) {
+        if (new RegExp(`\\b${name}\\(`).test(await code(file))) callers.push(relative(SRC, file));
+      }
+      expect(callers.sort(), name).toEqual([BRIDGE, join('core', 'bridge', 'address.ts')].sort());
+    }
+    const ipc = await readFile(join(SRC, 'shared', 'ipc.ts'), 'utf8');
+    const view = /export interface BridgeView \{[\s\S]*?\n\}/.exec(ipc)?.[0] ?? '';
+    expect(view).toMatch(/hasKey: boolean/);
+    expect(view).not.toMatch(/\bkey: string|sealedKey/);
+  });
+
+  it('four files outside core/ write to disk, and only main/cards.ts and main/intake.ts write into a project', async () => {
     const writers: string[] = [];
     for (const file of await sourceFiles(SRC)) {
       const rel = relative(SRC, file);
@@ -183,8 +259,8 @@ describe('architecture boundaries', () => {
       if (FS_WRITE.test(await code(file))) writers.push(rel);
     }
     // The app's own data dir (settings, the main window's bounds, the snoozed cards; the
-    // updater's version note), all through `atomicJson.ts`, and the card answer. A fourth writer has to be argued for here.
-    expect(writers.sort()).toEqual([join('main', 'atomicJson.ts'), CARDS, UPDATER].sort());
+    // updater's version note), all through `atomicJson.ts`, the card answer and the intake file. A fifth writer has to be argued for here.
+    expect(writers.sort()).toEqual([join('main', 'atomicJson.ts'), CARDS, INTAKE, UPDATER].sort());
   });
 
   it('main/cards.ts writes one card file inside the project, after re-reading it (CONCEPT §11)', async () => {
@@ -214,6 +290,46 @@ describe('architecture boundaries', () => {
     expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
     expect(INLINE_FETCH.test(body)).toBe(false);
     expect(body).not.toMatch(/claudeDir|claudeHome|claudeRoot|\.claude\b/i);
+  });
+
+  it('main/intake.ts creates one new file in the project\'s intake folder and never changes or removes one (CONCEPT §15)', async () => {
+    const body = await code(join(SRC, INTAKE));
+
+    // 1. Exactly one write, and it cannot replace a file: exclusive create. No other fs verb:
+    //    nothing is made a folder, moved, appended to or deleted.
+    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(1);
+    expect(body).toMatch(/await writeFile\(file, text, \{ encoding: 'utf8', flag: 'wx' \}\)/);
+    expect(body.replace(/\bwriteFile\s*\(/g, '')).not.toMatch(FS_WRITE);
+
+    // 2. The name is the parser's and plain, the folder is resolved inside the project (symlinks
+    //    followed) and must already hold the README, and the file lies directly in that folder.
+    expect(body).toMatch(/const \{ name, text \} = intakeFile\(idea\);/);
+    expect(body).toMatch(/PLAIN_NAME = \/\^\[a-z0-9\]\[a-z0-9-\]\*\\\.md\$\//);
+    expect(body).toMatch(/insideProject\(target\.projectPath, target\.folder\)/);
+    expect(body).toMatch(/await realpath\(target\.projectPath\)/);
+    expect(body.indexOf("'readme.md'")).toBeGreaterThan(-1);
+    expect(body.indexOf("'readme.md'")).toBeLessThan(body.indexOf('await writeFile('));
+    expect(body).toMatch(/relative\(folder, file\) !== name/);
+
+    // 3. Plain Node: no git, no program, no Electron, no network, no Claude Code location.
+    expect(importsAny(`${ELECTRON}|node:child_process|child_process`, { subpaths: true }).test(body)).toBe(false);
+    expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
+    expect(INLINE_FETCH.test(body)).toBe(false);
+    expect(body).not.toMatch(/\bgit\b|claudeDir|claudeHome|\.claude\b/i);
+
+    // 4. Only the bridge's idea path can reach it: the wiring in index.ts hands it over, and the
+    //    bridge calls it for an idea of a ticked project, after resolving that project by its key.
+    const users: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      if (/\bwriteIntakeIdea\b/.test(await code(file))) users.push(relative(SRC, file));
+    }
+    expect(users.sort()).toEqual([join('main', 'index.ts'), INTAKE].sort());
+    const bridge = await code(join(SRC, BRIDGE));
+    expect(bridge.match(/intake\.write\(/g) ?? []).toHaveLength(1);
+    expect(bridge.indexOf('ticked.find(')).toBeGreaterThan(-1);
+    expect(bridge.indexOf('ticked.find(')).toBeLessThan(bridge.indexOf('intake.write('));
+    expect(bridge.indexOf('intake.write(')).toBeLessThan(bridge.indexOf('this.confirm('));
+    expect(importsAny('node:fs|node:fs/promises|fs|fs/promises').test(bridge)).toBe(false);
   });
 
   it('main/cleanup.ts alone removes project files: history only, inside the project, into the bin (CONCEPT §14)', async () => {

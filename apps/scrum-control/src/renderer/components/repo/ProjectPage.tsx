@@ -21,7 +21,7 @@ import { NowSection, SessionsSection, WaitingSection } from './PageSections.tsx'
 import { ProjectHeader, ProjectMissing, type Crumb } from './ProjectHeader.tsx';
 import { RoadmapSection } from './RoadmapSection.tsx';
 import { StorageSection } from './StorageSection.tsx';
-import { NextSprintsSection, StoriesSection } from './StoriesSection.tsx';
+import { IntakeSection, NextSprintsSection, StoriesSection } from './StoriesSection.tsx';
 import { useFlash } from './parts.tsx';
 import { useBackKey, useProjectOnPage } from './useProjectOnPage.ts';
 import '../../projects-view.css';
@@ -122,6 +122,8 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
             <RoadmapSection scrum={scrum} detail={scrumDetail} loading={reading} />
             <StoriesSection projectKey={projectKey} detail={scrumDetail} loading={reading} onOpenStory={openStory} />
           </div>
+
+          <IntakeSection detail={scrumDetail} />
 
           <StorageSection projectKey={projectKey} projectName={project.name} storage={storage} onCleaned={read} />
         </>

@@ -263,16 +263,50 @@ anywhere.
 | Updates | status, the update switch, check now, install and restart |
 | General | start with Windows (minimized) - on a Mac: at login -, the global shortcut |
 | Project folders | your development folders and the suggestions |
+| Court bridge | the address of your kingdom, the key, the switch, which projects are reported and which are sensitive |
 | Notifications | the master switch (every toast), session toasts, the seven sprint events |
 | Sessions | what the Active view hides |
 | Advanced | Claude data directory, WSL, work threshold, debounce, exact context windows online |
 | About and diagnostics | detected roots, registered protocol, privacy, reset to defaults |
 
+## Court bridge
+
+Scrum Control can report the state of the projects you choose to your own kingdom (the T&T
+Kingdom court), so its Projektmeister knows where they stand. The PC connects outwards; the
+kingdom never connects to the PC, and the only answer it acts on is the list of ideas you released
+there (see below).
+
+1. In the kingdom, open Hofkanzlei, Bridge to the PC, and create a key. It is shown once.
+2. In Scrum Control, Settings → Court bridge: enter the kingdom's address (like
+   `https://kingdom.example:8420`) and paste the key. The key goes into the operating system's
+   protected storage (Windows DPAPI, the macOS keychain) and is never shown again; without such
+   storage it is refused.
+3. Tick the projects that may be reported (none is ticked at first) and mark the sensitive ones,
+   for example an employer's repository. Both choices stay on this computer.
+4. Switch **Report to the kingdom** on. Nothing is sent while it is off.
+
+**Ideas.** An idea the King or Queen releases at the court arrives in the project as one new file
+in its intake folder (`docs/intake` unless the profile says otherwise), written at the next report
+or when you press **Fetch ideas now** in Settings → Court bridge. Scrum Control only ever creates
+that file: it never changes or removes one and never commits it; the project's next ai-scrum run
+does. A project whose ai-scrum does not know the intake yet (run `/ai-scrum:setup` there) gets no
+file, and Settings names it. The project page lists the ideas waiting, and the tile counts them.
+
+Per ticked project the report holds its name, stage, milestone, sprints, story titles and
+statuses, cards, tech debt and the release verdict; never a path, code, story text or session
+data. It is sent when the report changed and at least every 5 minutes while the app runs; a
+failure shows its reason in Settings and is retried after a growing pause (30 seconds up to 15
+minutes). For an `https` address the kingdom's own certificate authority must be installed in
+this computer's certificate store (Windows: import the CA certificate into "Trusted Root
+Certification Authorities"; the browser of your PC trusts it the same way). The app never
+switches certificate checks off and has no setting for it.
+
 ## What it does not do
 
 - Send prompts to sessions, approve permissions, start or stop sessions or sprints, or run any
   ai-scrum command or git command - it never writes into Claude Code's data, and into a project
-  only the answer of a card (see Inbox): no code, no story, no commit. The only program it starts
+  only the answer of a card (see Inbox) and, when you ticked it for the bridge, a new intake file for
+  an idea released at your kingdom: no code, no story, no commit. The only program it starts
   is VS Code, on a project folder
 - Remove anything by itself: finished work goes to the bin only when you start **Clean up...**
   and confirm what it lists (see Projects)
@@ -280,8 +314,9 @@ anywhere.
 - Show the cards of a project that is in none of your development folders and not open
 - Expose anything over the network - no listening socket, no HTTP server, no telemetry. One
   request goes out by default: the daily update check against GitHub, which you can turn off under
-  Settings → Updates. The exact-context-window lookup is off until you turn it on. Nothing else
-  leaves this machine.
+  Settings → Updates. The exact-context-window lookup is off until you turn it on, and so is the
+  bridge to your kingdom (see Court bridge): it reports only the projects you tick, only their
+  state, to the one address you enter. Nothing else leaves this machine.
 - Track cost in USD, or show your statistics to anyone but you
 - See stopped WSL distros or remote (SSH/container) roots
 - Support agents other than Claude Code

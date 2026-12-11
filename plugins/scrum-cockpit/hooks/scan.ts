@@ -9,6 +9,8 @@ import type {
   FootprintGroup,
   FootprintItem,
   FootprintKind,
+  FrictionNote,
+  IntakeItem,
   Launch,
   Milestone,
   Prototype,
@@ -48,6 +50,8 @@ const ARCHITECT_SKILL = '.claude/skills/solution-architect/SKILL.md'
 const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})-solution-review\.md$/
 // The cards ai-scrum writes into `asks-path`, `A007-export-format.md`; its README is none.
 const CARD_FILE = /^A\d+.*\.md$/
+// The intake items ai-scrum keeps in `intake-path`, one file per idea, `idea-7f3a.md`; its README is none.
+const INTAKE_FILE = /^(?!readme\.md$)[a-z0-9][a-z0-9-]*\.md$/i
 const LIST_ITEM = /^(?:\d+[.)]|[-*])\s+/
 const EXPECT = /^Expect:\s*/i
 
@@ -755,6 +759,105 @@ export async function scrumPaths(r: Reader, root: string) {
     asks: value('asks-path', 'docs/asks'),
     // The design prototypes; a profile without the key uses `docs/prototypes`.
     prototypes: value('prototypes-path', 'docs/prototypes'),
+    // The ideas that reach the project (ai-scrum's intake); a profile without the key uses `docs/intake`.
+    intake: value('intake-path', 'docs/intake'),
+    // The friction notes the AI Scrum runs append (one file, not a folder); without the key `docs/friction.md`.
+    friction: value('friction-path', 'docs/friction.md'),
+  }
+}
+
+// --- The friction notes: one line each in an append-only file ---
+const FRICTION_LINE =
+  /^- (\d{4}-\d{2}-\d{2}) · \/(\S+) · (.+?) · (.+?) → (.+?)(?: · cause: (project|tech-rules|workflow))?\s*$/
+
+// One note line as a pure function; null for anything else (head, prose, bad date, unknown cause).
+export function parseFrictionLine(line: string): FrictionNote | null {
+  const m = FRICTION_LINE.exec(line.trim())
+  if (m === null || / · cause:/.test(m[5]!)) return null // a cause outside the three values
+  // A calendar check, so `2026-13-45` is no note.
+  const d = new Date(`${m[1]}T00:00:00Z`)
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== m[1]) return null
+  return { date: m[1]!, command: m[2]!, ref: m[3]!, cost: m[4]!, avoid: m[5]!, cause: m[6] ?? null }
+}
+
+// --- The intake: ideas that reach a project, one small file each (ai-scrum's `intake/README.md`) ---
+
+const FNV = (text: string) => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return h.toString(16).padStart(8, '0')
+}
+
+// One line, no frontmatter breakers: the parser cuts a value at ` #`, so a leading `#` is made
+// full-width (`C#` stays); an empty value is a plain dash.
+const oneLine = (text: string, max: number) =>
+  text.replace(/\s+/g, ' ').trim().replace(/(^|\s)#/g, '$1\uFF03').slice(0, max).trim() || '-'
+
+// What a bridge hands over for one idea: the id is the court's, the rest is the idea.
+export type IntakeIdea = {
+  id: string
+  title: string
+  text: string
+  source: string
+  created: string
+  // The order the sender gave (1 first); no `rank` line without it.
+  rank?: number
+}
+
+// The file name and text of an idea's intake file, as a pure function. The name comes from the id
+// alone (the same idea is always the same file, so a retry finds it instead of doubling) and is
+// a safe slug: letters, digits and single dashes, so no id or title can add a path separator or
+// `..`. An id that the slug changes gets a hash of the original, so two ids never share a file.
+export function intakeFile(idea: IntakeIdea): { name: string; text: string } {
+  const slug = idea.id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '')
+  // Mixed case and Windows device names (`con`, `nul`, `com1`) are not plain either: they would
+  // share a file with another id, or be no file on the dev PC.
+  const plain = slug !== '' && slug === idea.id && slug !== 'readme' && !/^(con|prn|aux|nul|com\d|lpt\d)$/.test(slug)
+  const name = `${plain ? slug : `${slug === '' || slug === 'readme' ? 'idea' : slug}-${FNV(idea.id)}`}.md`
+  const created = /^\d{4}-\d{2}-\d{2}$/.test(idea.created.trim()) ? idea.created.trim() : oneLine(idea.created, 10)
+  const body = idea.text.replace(/\r\n?/g, '\n').trim()
+  return {
+    name,
+    text: [
+      '---',
+      `id: ${oneLine(idea.id, 80)}`,
+      `title: ${oneLine(idea.title, 120)}`,
+      'status: open',
+      `source: ${oneLine(idea.source, 80)}`,
+      `created: ${created}`,
+      'story: none',
+      ...(idea.rank !== undefined && Number.isInteger(idea.rank) && idea.rank >= 1 ? [`rank: ${idea.rank}`] : []),
+      '---',
+      '',
+      body,
+      '',
+    ].join('\n'),
+  }
+}
+
+// One intake file. A string is a hint: what is wrong, so the file is skipped and the scan goes on.
+export function parseIntake(path: string, text: string): IntakeItem | string {
+  const fm = frontmatter(text)
+  if (fm['id'] === undefined || fm['id'] === '') return `${path}: no frontmatter id`
+  if (!fm['title']) return `${path}: no title`
+  const status = fm['status']
+  if (status !== 'open' && status !== 'taken' && status !== 'dropped') {
+    return `${path}: status must be open, taken or dropped`
+  }
+  const all = lines(text)
+  const end = all.findIndex((l, i) => i > 0 && l.trim() === '---')
+  if (end < 0) return `${path}: the frontmatter is never closed`
+  const rank = fm['rank'] === undefined || !/^\d+(\.\d+)?$/.test(fm['rank']) ? null : Number(fm['rank'])
+  return {
+    id: fm['id'],
+    path,
+    title: fm['title'],
+    status,
+    source: fm['source'] ?? '',
+    created: fm['created'] || null,
+    story: !fm['story'] || fm['story'] === 'none' ? null : fm['story'],
+    rank,
+    text: all.slice(end + 1).join('\n').trim(),
   }
 }
 
@@ -814,6 +917,38 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
   const closedCards =
     (await r.list(`${paths.asks}/done`)).filter(f => !f.isDir && CARD_FILE.test(f.name)).length +
     (cardFiles.length - cards.length)
+  // The intake: ideas that reached the project. A malformed file is skipped with a hint.
+  const intake: IntakeItem[] = []
+  const intakeSkipped: string[] = []
+  const intakeFolder = paths.intake.slice(root.length + 1)
+  const intakeEntries = await r.list(paths.intake)
+  // The README is what `/ai-scrum:setup` writes when it makes the folder: its presence says this
+  // project's ai-scrum knows the intake, so a bridge may put an idea there.
+  const intakeKnown = intakeEntries.some(f => !f.isDir && f.name.toLowerCase() === 'readme.md')
+  for (const file of intakeEntries.filter(f => !f.isDir && INTAKE_FILE.test(f.name))) {
+    const rel = `${intakeFolder}/${file.name}`
+    const text = await r.read(`${paths.intake}/${file.name}`)
+    if (text === null) continue
+    const item = parseIntake(rel, text)
+    if (typeof item === 'string') intakeSkipped.push(item)
+    else intake.push(item)
+  }
+  // The court's order first (lower rank first), what has none after it, then by id.
+  intake.sort(
+    (a, b) =>
+      (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.id.localeCompare(b.id, undefined, { numeric: true }),
+  )
+  // The friction notes: the file is append-only, so the last matching lines are the newest.
+  // Lines inside a code fence are examples (the template's head has one), never notes.
+  let fenced = false
+  const frictionNotes = ((await r.read(paths.friction)) ?? '')
+    .split(/\r?\n/)
+    .map(line => {
+      if (line.trim().startsWith('```')) fenced = !fenced
+      return fenced ? null : parseFrictionLine(line)
+    })
+    .filter((n): n is FrictionNote => n !== null)
+  const friction = { count: frictionNotes.length, recent: frictionNotes.slice(-5).reverse() }
   // A card names its story by id only; the title is the story file's, in `done/` for a
   // manual check that outlived its story.
   const storyTitles = new Map<string, string | null>()
@@ -906,6 +1041,11 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     openTopics: roadmap?.openTopics ?? [],
     cards,
     closedCards,
+    intake,
+    intakeSkipped,
+    intakeFolder,
+    intakeKnown,
+    friction,
     techDebt: {
       count: (roadmap?.debtItems ?? 0) + debtStories.length,
       limit: stageProfile.debtLimit,

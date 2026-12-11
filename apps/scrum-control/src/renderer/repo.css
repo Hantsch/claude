@@ -820,6 +820,11 @@ h3.rp-label {
   background: var(--bg-hover);
 }
 
+/* The intake table has three columns: the idea, where it came from, when. */
+.rp-intake .rp-tr {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 170px) 88px;
+}
+
 .rp-th {
   min-height: 24px;
   border-top: 0;

@@ -296,6 +296,13 @@ Cover, in this order of importance:
    template): what waits on the user — a decision, a manual check, a merge — is one small file
    there. A profile without the key gets `docs/asks` without a question, named in the report
    among the added keys — it is a folder name, not a decision. An existing value is kept.
+6b. **`intake-path`** — not asked. It is the folder where the ideas that reach the project arrive,
+   one small file each (see `templates/intake-readme.md`), and where `/roadmap plan` finds them.
+   A profile without the key gets `docs/intake` without a question, named in the report among the
+   added keys. An existing value is kept.
+6c. **`friction-path`** — not asked. It is the file where finished runs note what cost time (see
+   `templates/friction.md`). A profile without the key gets `docs/friction.md` without a question,
+   named in the report among the added keys. An existing value is kept.
 7. **`prototypes-path`** — not asked either. It is where design prototypes live, one folder of
    static pages each, named in their story's `prototypes:` line. If the survey finds a folder
    that already holds them (`docs/prototypes`, `docs/design/prototypes`, `design/prototypes`),
@@ -357,7 +364,7 @@ next update will ask about every file.
 - **Create what is missing.** Never delete or empty a folder that exists.
 - **Overwrite plugin-generated files** — `_TEMPLATE.md`, `_TEMPLATE/sprint.md`,
   `docs/README.md` (only if it is a plugin-generated index — see below),
-  `<requirements>/README.md`, `<sprints>/README.md`, `<asks>/README.md`. Record every overwrite
+  `<requirements>/README.md`, `<sprints>/README.md`, `<asks>/README.md`, `<intake>/README.md`. Record every overwrite
   for the report.
 - **Never overwrite content.** Story files, sprint folders, cards, `review.md`, `testplan.md`,
   the body of `ROADMAP.md`, existing lines in `done/INDEX.md`, and the `## Notes` section
@@ -383,6 +390,10 @@ Write, in this order:
 4b. `<asks-path>/` with `README.md` (from `templates/asks-readme.md`) and an empty `done/`
    folder (create it with a `.gitkeep` if the project has no closed cards yet). Setup writes no
    card: the workflow commands do.
+4c. `<intake-path>/` with `README.md` (from `templates/intake-readme.md`) — no items: the ideas
+   arrive from outside (a bridge, or by hand). Create it with the README only; no `.gitkeep`.
+4d. `<friction-path>` (from `templates/friction.md`) — only if the file is missing. An existing one
+   holds the notes: never rewrite, regenerate or touch it.
 5. `<concepts-path>/` and `<systems-path>/` — create with a `.gitkeep` if missing.
 6. Placeholders in every template (`<project name>`, paths, verify commands, language)
    are resolved from the profile — a shipped template must never reach the project with

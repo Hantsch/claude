@@ -20,6 +20,8 @@ import type { PrototypeServer } from '../core/prototypes/server.ts';
 import { storyView } from '../core/repository/story.ts';
 import { answerCard, evidenceFile, insideProject, readEvidenceImage, reopenCard, toReply, type CardTarget } from './cards.ts';
 import { cleanupPlan, removeHistory, toCleanupRequest } from './cleanup.ts';
+import type { BridgeReporter } from './bridge.ts';
+import type { BridgeStore } from './bridgeStore.ts';
 import type { FavouritesStore } from './favouritesStore.ts';
 import { inboxKey, type InboxStore } from './inboxStore.ts';
 import {
@@ -28,6 +30,10 @@ import {
   type CardActionResult,
   type CleanupPlan,
   type CleanupResult,
+  type BridgeChange,
+  type BridgeMark,
+  type BridgeResult,
+  type BridgeView,
   type DiagnosticsInfo,
   type DoneStoryView,
   type FocusResult,
@@ -77,6 +83,9 @@ export interface IpcDeps {
   activity: ActivityService;
   /** The projects starred in the Projects view. */
   favourites: FavouritesStore;
+  bridge: BridgeStore;
+  /** Fetches the released ideas on the owner's request. */
+  bridgeReporter: Pick<BridgeReporter, 'fetchNow'>;
   /** Hands out the addresses the window loads prototype pages from. */
   prototypes: PrototypeServer;
 }
@@ -94,6 +103,11 @@ interface KnownProject {
   /** One of its sessions is working right now. */
   isWorking: boolean;
   cards: ScrumCard[];
+}
+
+/** What Settings shows of the bridge: the store's state and the projects of the repository that use ai-scrum. */
+export function bridgeViewOf(bridge: BridgeStore, repository: Pick<RepositoryService, 'getState'>): BridgeView {
+  return bridge.view(repository.getState().projects.filter((project) => project.hasScrum).map((project) => ({ key: project.key, name: project.name })));
 }
 
 export function registerIpc(deps: IpcDeps): void {
@@ -254,6 +268,41 @@ export function registerIpc(deps: IpcDeps): void {
     const keys = deps.favourites.set(starred, isFavourite === true);
     broadcast(IPC.favouritesChanged, keys);
     return keys;
+  });
+
+  // --- Bridge to the court (CONCEPT §15): settings and ticks of the app's own; no key ever goes to the renderer. ---
+
+  const bridgeView = (): BridgeView => bridgeViewOf(deps.bridge, deps.repository);
+
+  ipcMain.handle(IPC.getBridge, (): BridgeView => bridgeView());
+
+  ipcMain.handle(IPC.changeBridge, (_event, raw: unknown): BridgeResult => {
+    const input = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    const change: BridgeChange = {};
+    if (typeof input.address === 'string') change.address = input.address;
+    if (typeof input.enabled === 'boolean') change.enabled = input.enabled;
+    if (typeof input.key === 'string' || input.key === null) change.key = input.key;
+    const outcome = deps.bridge.change(change);
+    return { ok: outcome.ok, message: outcome.ok ? null : outcome.message, view: bridgeView() };
+  });
+
+  // A tick belongs to a project the repository found; a mark on one that is gone is refused.
+  ipcMain.handle(IPC.markBridgeProject, (_event, key: unknown, raw: unknown): BridgeView => {
+    const known = deps.repository.getState().projects.find((project) => project.key === key && project.hasScrum);
+    const input = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    if (known !== undefined) {
+      const mark: BridgeMark = {};
+      if (typeof input.ticked === 'boolean') mark.ticked = input.ticked;
+      if (typeof input.sensitive === 'boolean') mark.sensitive = input.sensitive;
+      deps.bridge.mark(known.key, mark);
+    }
+    return bridgeView();
+  });
+
+  // The owner asks for the ideas now: a report first (the court names ideas by it), then the ideas.
+  ipcMain.handle(IPC.fetchBridgeIdeas, async (): Promise<BridgeView> => {
+    await deps.bridgeReporter.fetchNow();
+    return bridgeView();
   });
 
   // --- Activity: read from the session logs by `core/activity`, nothing here names a file. ---

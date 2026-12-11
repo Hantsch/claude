@@ -1,0 +1,15 @@
+{
+  "ideas": [
+    {
+      "id": "idee-4",
+      "project": "kingdom",
+      "title": "Vorratsliste",
+      "text": "Mehl, Salz, Honig und Hefe.",
+      "teller": "king",
+      "proposal": false,
+      "at": "2026-12-10T08:28:00.000Z",
+      "releasedAt": "2026-12-10T09:00:00.000Z",
+      "place": 2
+    }
+  ]
+}

@@ -65,6 +65,7 @@ function summary(over: Partial<ProjectScrumSummary> = {}): ProjectScrumSummary {
     updateHints: [],
     cards: [],
     closedCards: 0,
+    intakeOpen: 0,
     attention: { stalled: false, stalledMinutes: 0, blocked: false, blockedStory: null, releaseNo: false, releaseMissed: false },
     bandLine: 'no sprint',
     ...over,

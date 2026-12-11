@@ -11,6 +11,25 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Court bridge.** Scrum Control can report the projects you tick to your own kingdom, so its
+  Projektmeister knows where they stand. Settings → Court bridge: the kingdom's address, the key
+  (kept in the system's protected storage, never shown again), a switch that is off until you turn
+  it on, and per project a tick (none at first) and a sensitive mark. A report holds only a
+  project's name, stage, milestone, sprints, story titles and statuses, cards, tech debt and
+  release verdict; never a path, code or story text. It goes out when something changed and at
+  least every 5 minutes; a failure shows its reason and is retried with a growing pause. For
+  `https` the kingdom's CA must be installed in the PC's certificate store; certificate checks are
+  never switched off. This is the app's third request, and off until you switch it on.
+- **Ideas from the kingdom.** An idea the King or Queen releases at the court for a project you
+  ticked arrives as one new file in that project's intake folder (`docs/intake` unless the profile
+  says otherwise): fetched with every report and with **Fetch ideas now** in Settings, then
+  confirmed to the court. The app only creates that file - never overwrites, changes or removes one,
+  never commits - and only where the project's ai-scrum already has the intake (otherwise Settings
+  names the project and the idea waits at court). The project page lists the ideas waiting (title,
+  source, date), its tile counts them, and the report now carries each project's intake items with
+  their status and story, so the court sees what became of an idea. The shared scan reads the
+  intake folder (`Snapshot.intake`, `intakeFile`).
+
 ## 0.5.0 — 2026-12-09
 
 - **Story page.** A click on a story - in the stories table, in a sprint, or among the finished

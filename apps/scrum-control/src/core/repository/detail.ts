@@ -71,5 +71,8 @@ export function projectDetail(snapshot: Snapshot): ProjectScrumDetail {
       }),
     storiesDone: snapshot.doneStories,
     openTopics: [...snapshot.openTopics],
+    intake: snapshot.intake
+      .filter((item) => item.status === 'open')
+      .map((item) => ({ id: item.id, title: item.title, source: item.source, created: item.created })),
   };
 }

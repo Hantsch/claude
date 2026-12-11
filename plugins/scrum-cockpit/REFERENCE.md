@@ -124,6 +124,20 @@ you open a pane, press Refresh or save a setting:
   frontmatter, the title and the sections Context, Task, Evidence and Answer, the title of its
   story (from `<requirements>/done/` when the story is done), and the listing of `done/` for the
   count of closed cards. They are read, not shown (see "Known gaps");
+- the intake of ideas that reach the project (ai-scrum after 4.17), in the profile's
+  `intake-path` (`docs/intake` without the key): of each `.md` file but the README the frontmatter
+  (`id`, `title`, `status` `open`/`taken`/`dropped`, `source`, `created`, `story`, the optional
+  `rank`) and the body as the idea's text, as `Snapshot.intake` (by `rank`, lower first, then id).
+  A file without id, title or a valid status is skipped with a hint in `Snapshot.intakeSkipped`.
+  Also exported: `intakeFile(idea)`, the pure name and text of an idea's intake file for a bridge
+  (an optional `rank` becomes the `rank:` line). `Snapshot.intakeFolder` is the folder from the project
+  root and `Snapshot.intakeKnown` is true when it holds the README that `/ai-scrum:setup` writes.
+  Read, not shown;
+- the friction notes of finished runs (ai-scrum after 4.17), in the profile's `friction-path`
+  (`docs/friction.md` without the key): each line `- YYYY-MM-DD · /<command> · <story, sprint or -> ·
+  <cost> → <avoidance>[ · cause: project|tech-rules|workflow]` is one note, every other line (the head)
+  is ignored. `Snapshot.friction` is `{ count, recent }`: the number of notes and the last 5, newest
+  first; no file gives `{ count: 0, recent: [] }`. `parseFrictionLine(line)` is the pure parser. Read, not shown;
 - `<requirements>/done/INDEX.md`, whose `- NNN — …` lines count the stories done, and the newest
   `<architecture-path>/<YYYY-MM-DD>-solution-review.md`, whose `date` and `stories-done` that count is
   measured against (no review yet: all of them, "never reviewed"); and whether

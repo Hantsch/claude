@@ -10,6 +10,7 @@ import { api } from '../api.ts';
 import '../settings.css';
 import { AboutSection } from './settings/AboutSection.tsx';
 import { AdvancedSection } from './settings/AdvancedSection.tsx';
+import { BridgeSection } from './settings/BridgeSection.tsx';
 import { FoldersSection } from './settings/FoldersSection.tsx';
 import { GeneralSection } from './settings/GeneralSection.tsx';
 import { NotificationsSection } from './settings/NotificationsSection.tsx';
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: 'updates', label: 'Updates' },
   { id: 'general', label: 'General' },
   { id: 'folders', label: 'Project folders' },
+  { id: 'bridge', label: 'Court bridge' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'sessions', label: 'Sessions' },
   { id: 'advanced', label: 'Advanced' },
@@ -159,6 +161,7 @@ export function SettingsView(): React.JSX.Element {
           <UpdatesSection {...section} status={diagnostics?.updates ?? null} loaded={diagnostics !== null} setStatus={setUpdateStatus} />
           <GeneralSection {...section} shortcutStatus={shortcutStatus} />
           <FoldersSection {...section} />
+          <BridgeSection />
           <NotificationsSection {...section} />
           <SessionsSection {...section} />
           <AdvancedSection {...section} diagnostics={diagnostics} setDiagnostics={setDiagnostics} />

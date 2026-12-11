@@ -210,6 +210,40 @@ export type Card = {
   answer: CardAnswer | null
 }
 
+// One intake file of the profile's `intake-path` (default `docs/intake`): an idea that reached the
+// project. `/roadmap plan` turns an `open` one into a story and sets it `taken` with the story id;
+// `dropped` is the owner's, by hand.
+export type IntakeItem = {
+  id: string
+  // The file, from the project root.
+  path: string
+  title: string
+  status: 'open' | 'taken' | 'dropped'
+  source: string
+  created: string | null
+  // The story that took it; null for `story: none`.
+  story: string | null
+  // The court's order, lower first; null without the optional `rank`.
+  rank: number | null
+  // The idea's text, the body of the file.
+  text: string
+}
+
+// One line of the friction file (`friction-path`, default `docs/friction.md`):
+// `- YYYY-MM-DD · /<command> · <story, sprint or -> · <cost> → <avoid>[ · cause: project|tech-rules|workflow]`.
+export type FrictionNote = {
+  date: string
+  // The command without its leading slash.
+  command: string
+  // The story or sprint id as written; `-` stays the string `-`.
+  ref: string
+  // What cost time, and what would have avoided it.
+  cost: string
+  avoid: string
+  // Null without the optional `cause`.
+  cause: string | null
+}
+
 // One block of a story section, its inline markdown kept (code spans, bold, links).
 export type StoryBlock = {
   // `text`: a paragraph. `item`: a list item. `code`: a fenced block or a table, as written.
@@ -361,6 +395,17 @@ export type Snapshot = {
   // The cards outside `done/`, open and answered, by id; and how many `done/` holds.
   cards: Card[]
   closedCards: number
+  // The intake items of `intake-path`, by `rank` then id; a file that could not be read is no item
+  // and has one hint line (path and reason) in `intakeSkipped`. No folder: both empty.
+  intake: IntakeItem[]
+  intakeSkipped: string[]
+  // The intake folder from the project root (`docs/intake` by default) and whether it holds ai-scrum's
+  // README, the sign that this project's ai-scrum knows the intake.
+  intakeFolder: string
+  intakeKnown: boolean
+  // The friction file's matching lines: all of them counted, the last 5 (newest first) in `recent`.
+  // No file: `{ count: 0, recent: [] }`.
+  friction: { count: number; recent: FrictionNote[] }
   techDebt: TechDebt
   architect: ArchitectReview
   launch: Record<string, Launch>

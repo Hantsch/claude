@@ -76,6 +76,9 @@ fallback named here, and the report says which fallback was used.
   and the short suites of `release-verify: none`. `e2e`, `e2e-all` — the full flow suites
   (`## Scope`). `e2e-cleanup` — run before a step that starts the app.
 - `asks-path` — the cards folder, `<asks>` below. Missing: `docs/asks`.
+- `intake-path` — the folder of the ideas that reach the project. Missing: `docs/intake`. Only
+  the dirty-tree test below looks at it.
+- `friction-path` — the friction notes file, `<friction>` below. Missing: `docs/friction.md`.
 
 A `pwsh` in a profile command or a workflow step runs as `powershell -NoProfile
 -ExecutionPolicy Bypass` where `pwsh` is not installed (a script that targets 5.1 runs the
@@ -478,7 +481,8 @@ place.
   (`node 22 here, .node-version says 20`), W3 flaky tests, advisory steps red, conditions that
   could not be emulated (TEMP, an OS), a dirty working tree (`git status --porcelain` not empty:
   the check ran on `HEAD`; commit exactly that, or the PR runs on a different tree — an
-  uncommitted card in `<asks>` alone is not a dirty tree), a `pwsh`
+  uncommitted card in `<asks>` or uncommitted file in the intake folder or uncommitted friction file alone is not a dirty
+  tree), a `pwsh`
   substitution, W4 a published section already damaged on the release branch (B4), W5 a CI system F3b cannot
   check mechanically, W6 a release workflow changed since it last ran on the release branch (F3c),
   W7 a token on a step that builds (F3c).
@@ -499,6 +503,17 @@ place.
 
 The verdict is reported, never committed: writing it into the repository would be a commit after
 the check.
+
+## Friction notes
+
+Last step, before your report. Ask: did anything in the setup cost time, force a guess or a
+workaround, and would the next run hit it too? Write at most 3 notes to `<friction>`, in the
+format and under the rules in its head (the file is created from `templates/friction.md`):
+`- YYYY-MM-DD · /<command> · <story, sprint or -> · <what cost time> → <what would have avoided
+it>[ · cause: project|tech-rules|workflow]`. Nothing to note → write nothing. Append only, never
+change or delete a line. Not for a product bug, a failing test of the story or a decision for the
+user (those are a fix, a story, a card). Started by another command as a subagent → write nothing
+and put the notes under a `Friction:` line in your report; only the orchestrator writes the file.
 
 ## The card — a `NO` waits on the user
 

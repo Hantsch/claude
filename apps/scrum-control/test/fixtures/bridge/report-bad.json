@@ -1,0 +1,18 @@
+{
+  "contract": 1,
+  "projects": [
+    {
+      "key": "tt-kingdom",
+      "name": "",
+      "sensitive": "no",
+      "stage": "stable",
+      "milestone": null,
+      "sprints": [{ "id": "S88", "title": "x", "status": "in-progress", "storiesDone": 6, "storiesTotal": 5 }],
+      "stories": [],
+      "cards": [{ "id": "A1", "kind": "ask", "title": "x", "holdsWork": true }],
+      "techDebt": -1,
+      "release": "maybe",
+      "readAt": "yesterday"
+    }
+  ]
+}

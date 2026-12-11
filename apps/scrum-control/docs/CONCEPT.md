@@ -153,8 +153,9 @@ folders.
   (§11) - is added to scan.ts as a pure function with a test in the mod's suite, never built a
   second time in the app; the mod's own tests (`claude plugin test plugins/scrum-cockpit`) must
   still pass.
-- **Read-only, with one exception.** The scan reads. The one thing the app writes into a project
-  is the answer of a card (§11).
+- **Read-only, but for two writes.** The scan reads. The app writes two things into a project: the
+  answer of a card (§11), and a new intake file for an idea the owner released at the court (§15).
+  The scan also reads the intake folder (`Snapshot.intake`, `intakeFolder`, `intakeKnown`).
 - **Refresh.** On start; on a debounced (500 ms) change under the project's `.claude/` profile,
   sprints path or cards folder (Windows-side projects; WSL-only paths are polled); every 15 s while that
   project's sprint, release check or a session in it runs; else every 60 s.
@@ -447,8 +448,8 @@ project's window forward. The buttons inside a toast are a Windows feature (toas
 
 - Typing into a session, running a workflow step or a git command, approving permissions,
   starting or stopping sessions or sprints.
-- Changing a project beyond a card's answer (§11) and the cleanup the owner asks for, which moves
-  history to the bin (§14); writing into Claude Code's state.
+- Changing a project beyond a card's answer (§11), a new intake file for a released idea (§15) and
+  the cleanup the owner asks for, which moves history to the bin (§14); writing into Claude Code's state.
 - Starting a program other than VS Code: **Open in VS Code** starts VS Code on a project folder
   (`Code.exe`, else Insiders, else the `vscode://` link; on macOS `/usr/bin/open -b` with VS
   Code's bundle id, else Insiders, else VSCodium, else the link) and nothing else; it is in
@@ -456,7 +457,7 @@ project's window forward. The buttons inside a toast are a Windows feature (toas
   table and `open` for a jump (§2), the WSL probes - and, on macOS, `ditto` and the swap script
   of its own update (§9).
 - Showing a prototype with the network: a prototype's page is shown offline (§13).
-- Network beyond the update check (on by default, can be turned off) and the opt-in exact-context-window lookup.
+- Network beyond the update check (on by default, can be turned off), the opt-in exact-context-window lookup and the opt-in bridge to the owner's kingdom (§15).
 - Statistics beyond the owner's own machine and own logs: no cost in USD, no comparison with
   anyone, no export.
 - Stopped WSL distros, remote (SSH/container) roots.
@@ -497,7 +498,8 @@ list: the active ones and every project of the repository folders (§3), a proje
   and, under `## Answer`, `<n>. <label>` or `Done` in the first line and the note below it. Undo
   sets `status: open` and empties `## Answer`. An open card whose file already has text under
   Answer shows it, with "Mark as answered".
-- **The one write.** `src/main/cards.ts`, and nothing else, writes into a project. The window
+- **The card write.** `src/main/cards.ts` writes a card's answer into a project (the other write is
+  the intake file of §15). The window
   names a card by project key and id, never by a path. The file is read again right before the write:
   a card that was answered, closed or moved in the meantime is refused, not overwritten. The path
   must stay inside the project root and be named `A<NNN>….md`. The text transform is scan.ts's
@@ -702,5 +704,81 @@ much that frees. Only then does a button remove it.
   the change type of each story finished since the last release tag; the dialog says so, and
   the release check names stories it could not read.
 
-This is the second and last thing the app changes in a project, after a card's answer (§11).
-`test/unit/boundaries.test.ts` pins both, each to its one file.
+This is the only thing the app removes from a project. Besides it the app writes a card's answer
+(§11) and a new intake file (§15). `test/unit/boundaries.test.ts` pins each to its one file.
+
+## 15. The bridge to the court
+
+The owner's kingdom (the T&T Kingdom court) keeps a register of his projects so that its
+Projektmeister knows where each stands. Scrum Control is the PC end of that bridge. It is the
+app's **third outbound request** (after the update check and the context-window lookup), and the
+only one that carries the owner's own data, so it is built to send as little as possible.
+
+**The rules.** The PC connects outwards; the court never connects in, and the one answer the app acts on is
+the list of ideas the owner released (below); every other answer is read for a status line. The bridge is off until the owner switches it on in
+Settings → Court bridge, needs an address and a key, and reports no project until the owner ticks
+it; a project can also be marked sensitive. Ticks, marks and the address live in the app's data dir
+(`bridge.json`) and are never written to a project. Which projects exist to tick is the
+repository's list (the development folders), so a project outside them cannot be reported.
+
+**What is sent, and what never is.** A report is JSON of the contract version the Kingdom's
+`packages/shared/src/bridge/bridge.ts` defines (`core/bridge/contract.ts` is a copy; the Kingdom is
+the source of truth, and `test/fixtures/bridge/` holds copies of its example payloads). Per ticked
+project: a key (the folder name as a slug, with a short hash of the path only where two folders
+share a name), the folder name, the sensitive mark, stage, current milestone, the sprints (id,
+title, status, stories done and total), the open stories (id, title, status), the cards (id,
+kind, title, whether work waits on it), the tech-debt count, the release verdict and when the PC
+read the project. Never: a path of the PC, code, a story's text (requirement, criteria), a card's
+text, a session or its transcript, a branch, a user name. The optional `intake` list (id, status and story of each item
+in the project's intake folder, the fates `taken` and `dropped` first) is sent for a project whose
+ai-scrum knows the intake (its folder holds the README that `/ai-scrum:setup` writes), and left out
+for one that does not. `core/bridge/report.ts` builds the
+report as a pure function from the parser's `Snapshot`, picking each field by name, and a test
+compares its output with the Kingdom's example payload and its keys with the allowed list.
+
+**When.** When the report changed (any difference in its fields except the time the PC read the
+project), a few seconds after the repository scan that showed it, and in any case every 5 minutes
+(a constant, not a setting) while the app runs. Nothing is sent before the first complete scan, so
+a half-read list never reaches the court. If everything was unticked after a report had arrived, one
+empty report tells the court so. A failure (unreachable, key refused, contract refused) changes
+nothing on the PC but the status line in Settings; the next try follows after 30 seconds, doubling
+up to 15 minutes, and a change in Settings ends the wait.
+
+**The key** is kept only encrypted by the operating system's protected storage (Electron
+`safeStorage`: DPAPI on Windows, the keychain on macOS). Without it a key is refused rather than
+kept in the clear. It is never shown again, never sent to the renderer and in no log or message; it
+travels in one `Authorization: Bearer` header to the one configured address.
+
+**HTTPS.** The request uses Chromium's network stack (`net.fetch`), which trusts the operating
+system's certificate store, so a kingdom with its own certificate authority works once the owner
+has installed that CA on the PC. There is no certificate setting and no way to switch checks off;
+redirects are refused, so an answer cannot lead the key to another address. Plain `http` is
+accepted for a kingdom on the home network; then the key travels unencrypted inside it, which the
+owner chooses by typing the address.
+
+**Ideas into the intake.** The King releases an idea for a project at the court (a conversation
+in the Kingdom's Projekte window); the PC is where it becomes a file. After each report that arrived
+(so every 5 minutes, and a few seconds after a change) and when the owner presses **Fetch ideas
+now** in Settings, the app asks the court for the ideas released for the projects its latest report
+named (`GET /api/bridge/ideas`). For each idea of a project that is ticked here it writes one new
+file into the project's intake folder (the profile's `intake-path`, `docs/intake` without the key) and
+then confirms it (`POST /api/bridge/ideas/confirm` with the file's path relative to the project). The
+file's name and text are the parser's `intakeFile` (the name comes from the idea's id alone, and is
+letters, digits and dashes); the intake item's id is the idea's id, which is how the court matches it
+later. `main/intake.ts` is the one module that writes it. It creates the file exclusively (an
+existing file is never rewritten or touched), only in a folder that already exists and holds
+ai-scrum's README (a project whose ai-scrum does not know the intake gets nothing; the idea stays
+released at court and Settings names the project and the reason), resolved inside the project with
+symlinks followed. It never makes a folder, never commits, never runs git and never changes or
+removes an intake file. An idea whose file exists already is confirmed without a write. A confirmation
+that fails is tried again after a growing pause; the court lists the idea again, the file is found and
+nothing is written twice. Each idea is checked field by field before anything is written, and at most
+50 are taken per fetch. There is no toast and no second click: the owner clicked at court. The file
+is an uncommitted change in the project until its next workflow run commits it (the intake is no
+foreign change to that run); the app shows no label for it. The project page lists the open intake
+items (title, source, date) and the project's tile carries their count.
+
+**One module.** Only `main/bridge.ts` talks to the court; `test/unit/boundaries.test.ts` pins its
+single request, the three URLs it builds, that only `main/intake.ts` writes an idea (and only after
+the bridge resolved the project among the ticked ones), and that certificate checks are never
+switched off anywhere.

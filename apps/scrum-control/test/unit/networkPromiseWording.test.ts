@@ -1,6 +1,7 @@
 /**
- * The network promise has two requests and says so in three user-facing places: the daily update
- * check (on by default, can be turned off) and the opt-in exact-context-window lookup. This pins
+ * The network promise has three requests and says so in three user-facing places: the daily update
+ * check (on by default, can be turned off), the opt-in exact-context-window lookup and the opt-in
+ * bridge to the owner's kingdom. This pins
  * the wording so a later edit cannot drift back to "off by default" or to "two exceptions".
  * Whitespace is normalised and the TSX is read as text, so wrapping and JSX line breaks do not
  * matter; the Settings sections may live in components/settings/.
@@ -43,14 +44,15 @@ describe('network promise wording', () => {
     expect(text).toContain(
       'One request goes out by default: the daily update check against GitHub, which you can turn off under Settings → Updates.',
     );
-    expect(text).toContain('The exact-context-window lookup is off until you turn it on. Nothing else leaves this machine.');
+    expect(text).toContain('The exact-context-window lookup is off until you turn it on, and so is the bridge to your kingdom');
+    expect(text).toContain('Nothing else leaves this machine.');
   });
 
   it('docs/CONCEPT.md §10 limits the network to the update check and the opt-in lookup', async () => {
     const text = await read('docs/CONCEPT.md');
     expectNoOldPromise(text);
     expect(text).toContain(
-      'Network beyond the update check (on by default, can be turned off) and the opt-in exact-context-window lookup.',
+      'Network beyond the update check (on by default, can be turned off), the opt-in exact-context-window lookup and the opt-in bridge to the owner\'s kingdom (§15).',
     );
   });
 
@@ -59,6 +61,7 @@ describe('network promise wording', () => {
     expectNoOldPromise(text);
     expect(text).toContain('the daily update check');
     expect(text).toContain('exact-context-window lookup');
+    expect(text).toContain('the bridge to your kingdom');
     expect(text).toContain('Nothing else leaves this machine');
   });
 });

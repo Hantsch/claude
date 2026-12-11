@@ -19,7 +19,7 @@ Read `.claude/ai-scrum.md` first — paths, verify commands, acceptance policy,
 files every agent must read before coding all come from there. If it is missing,
 stop and say: run `/ai-scrum:setup` (ai-scrum plugin) first. Below, `<requirements>` means
 `requirements-path` from the profile, and `<asks>` means `asks-path`, the cards folder — a
-profile without that key uses `docs/asks`.
+profile without that key uses `docs/asks`. `<friction>` means `friction-path`, the friction notes file — a profile without that key uses `docs/friction.md`.
 
 ## Cards
 
@@ -515,6 +515,19 @@ finishes or quietly stops with nothing in the working tree to show for it.
     line if no command narrowed anything (no `test-story`, no `e2e-story`): then the full
     suites already ran in step 5 — except `e2e-all`, which the line then names on its own if
     it is set. Inside `/sprint` the line is never printed.
+
+## Friction notes
+
+Last step, before your report. Ask: did anything in the setup cost time, force a guess or a
+workaround, and would the next run hit it too? Write at most 3 notes to `<friction>`, in the
+format and under the rules in its head (the file is created from `templates/friction.md`):
+`- YYYY-MM-DD · /<command> · <story, sprint or -> · <what cost time> → <what would have avoided
+it>[ · cause: project|tech-rules|workflow]`. Nothing to note → write nothing. Append only, never
+change or delete a line. Not for a product bug, a failing test of the story or a decision for the
+user (those are a fix, a story, a card). Started by another command as a subagent → write nothing
+and put the notes under a `Friction:` line in your report; only the orchestrator writes the file.
+A progress file or caller that names you a subagent of `/sprint` means: report `Friction:`,
+write nothing.
 
 ## Rules
 

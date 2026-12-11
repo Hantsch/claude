@@ -1,5 +1,5 @@
 /**
- * The one thing the app writes into a project: the answer of a card (CONCEPT §11).
+ * One of the two things the app writes into a project: the answer of a card (CONCEPT §11); the other is the intake file (main/intake.ts).
  *
  * A card is a file in the project's cards folder that waits on the user. Answering it sets
  * `status: answered` and writes the lines under `## Answer`; taking the answer back sets

@@ -169,6 +169,8 @@ export interface ProjectScrumSummary {
   cards: ScrumCard[];
   /** How many cards the project has closed. */
   closedCards: number;
+  /** Ideas waiting in the project's intake: open, not taken into a story, not dropped. */
+  intakeOpen: number;
   attention: ScrumAttention;
   /** The one-line sprint text: `S14 Build 4/12 · 026 D4/5`, `no sprint · next S10 planned`, `no sprint`. */
   bandLine: string;

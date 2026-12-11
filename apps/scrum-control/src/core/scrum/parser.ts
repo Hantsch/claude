@@ -8,12 +8,14 @@
 export {
   cardAnswerLines,
   currentMilestone,
+  intakeFile,
   isArchitectDue,
   isDebtDue,
   isDone,
   isRunning,
   markdownSections,
   parseCard,
+  parseIntake,
   parseDoneIndex,
   refineProgress,
   scan,
@@ -27,7 +29,7 @@ export {
   withCardAnswer,
   withoutCardAnswer,
 } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
-export type { CardReply, Reader, TreeFile, TreeReader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
+export type { CardReply, IntakeIdea, Reader, TreeFile, TreeReader } from '../../../../../plugins/scrum-cockpit/hooks/scan.ts';
 export type {
   Card,
   DoneStory,
@@ -35,6 +37,7 @@ export type {
   Footprint,
   FootprintItem,
   FootprintKind,
+  IntakeItem,
   Prototype,
   Snapshot,
   Sprint,

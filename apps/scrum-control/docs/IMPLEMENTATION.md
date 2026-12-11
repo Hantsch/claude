@@ -366,7 +366,8 @@ How CONCEPT §11 is built.
 | The card format: reading, and the text of an answer | `plugins/scrum-cockpit/hooks/scan.ts` - `parseCard`, `parseAnswer`, `cardAnswerLines`, `withCardAnswer`, `withoutCardAnswer`; reached through `src/core/scrum/parser.ts` |
 | Cards in the summary | `ScrumCard` in `src/core/scrum/types.ts` (the parser's `Card`, repeated for the renderer), copied in `summarize` |
 | Watching the cards folder | `ScrumMonitor.profilePaths` / `watchTargetsFor` in `src/core/scrum/monitor.ts` |
-| The one write into a project | `src/main/cards.ts` - `answerCard`, `reopenCard`; `toReply` checks what the window sent |
+| The card write into a project | `src/main/cards.ts` - `answerCard`, `reopenCard`; `toReply` checks what the window sent |
+| The other write into a project: a new intake file | `src/main/intake.ts` - `writeIntakeIdea`; the idea's check is `core/bridge/ideas.ts`, the call is `main/bridge.ts` |
 | Evidence | `readEvidenceImage`, `evidenceFile` in `src/main/cards.ts` |
 | Later | `src/main/inboxStore.ts` (`inbox.json` in the data dir) |
 | IPC | `answerCard`, `reopenCard`, `discussCard`, `getInboxLater`, `setCardLater`, `getCardEvidence`, `openCardEvidence` in `src/shared/ipc.ts`, handled in `src/main/ipc.ts` |
@@ -375,7 +376,7 @@ How CONCEPT §11 is built.
 
 Decisions:
 
-- **N2 after the inbox.** "Read-only" was absolute; it now has one exception, pinned in
+- **N2 after the inbox.** "Read-only" was absolute; it now has exceptions (the card answer, later the intake file), pinned in
   `test/unit/boundaries.test.ts`: the files outside `core/` that write to disk are listed by
   name, `main/cards.ts` is the only one that writes into a project, and it holds exactly one
   `writeFile`. `core/` still opens no file for writing, and Claude Code's data is still never

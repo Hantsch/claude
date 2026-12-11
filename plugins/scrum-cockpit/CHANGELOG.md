@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- The scan reads the intake of a project (ai-scrum's `intake-path`, default `docs/intake`) into `Snapshot.intake` — id, title, status, source, story, created, the optional `rank`, the text — and names a malformed file in `Snapshot.intakeSkipped` instead of failing. `intakeFile` is the pure function that turns an idea into the name and text of its intake file (same id, same name; a hostile id or title cannot leave the folder or add a field). The band and the pane do not show the intake yet.
+- The scan counts the friction notes of a project (ai-scrum's `friction-path`, default `docs/friction.md`): `Snapshot.friction` is `{ count, recent }` with the number of notes and the newest 5, newest first; `parseFrictionLine` is the pure parser. A project without the file scans as before.
+- `Snapshot.intakeFolder` (the intake folder from the project root) and `Snapshot.intakeKnown` (it holds ai-scrum's README), and `intakeFile` takes an optional `rank` that becomes the file's `rank:` line, so a bridge can pass on the order the sender gave.
+
 ## 1.5.0 — 2026-12-09
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

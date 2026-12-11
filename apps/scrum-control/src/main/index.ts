@@ -10,7 +10,7 @@
  * doubling notifications defeats the purpose of the app.
  */
 
-import { app, globalShortcut, session } from 'electron';
+import { app, globalShortcut, safeStorage, session } from 'electron';
 import { join } from 'node:path';
 import { ActivityService } from '../core/activity/service.ts';
 import { REFRESH_CADENCE_MS } from '../core/context/windowSource.ts';
@@ -24,13 +24,16 @@ import { RepositoryService } from '../core/repository/service.ts';
 import { IPC, type FocusResult, type ProtocolRegistration } from '../shared/ipc.ts';
 import { loadActivityCache, saveActivityCache } from './activityStore.ts';
 import { applyAutostart, healAutostartPath, startedAtLogin } from './autostart.ts';
+import { BridgeReporter } from './bridge.ts';
+import { BridgeStore, type KeyProtection } from './bridgeStore.ts';
+import { writeIntakeIdea } from './intake.ts';
 import { FavouritesStore } from './favouritesStore.ts';
 import { WindowFocuser, type Focuser } from './focus/focuser.ts';
 import { MacFocuser } from './focus/mac.ts';
 import { createWindowLister } from './focus/windowList.ts';
 import { createWindowProbe } from './focus/windowProbe.ts';
 import { InboxStore, inboxKey } from './inboxStore.ts';
-import { broadcast, registerIpc } from './ipc.ts';
+import { bridgeViewOf, broadcast, registerIpc } from './ipc.ts';
 import { runAppUserModelId } from './icon-assets.ts';
 import { Notifier } from './notifier.ts';
 import { overlayImage } from './overlay.ts';
@@ -98,8 +101,9 @@ async function bootstrap(): Promise<void> {
   // Toast buttons exist on Windows only, so no other platform registers the scheme.
   const protocolRegistration: ProtocolRegistration =
     dataDirOverride || process.platform !== 'win32' ? { state: 'unsupported' } : registerToastProtocol();
-  // The self-update check and the opt-in exact-context-window lookup are the only requests the
-  // app makes, so there is nothing here for Electron's HTTP cache to usefully retain.
+  // The self-update check, the opt-in exact-context-window lookup and the opt-in bridge to the
+  // owner's kingdom are the only requests the app makes, so there is nothing here for Electron's
+  // HTTP cache to usefully retain.
   app.commandLine.appendSwitch('disable-http-cache');
   // The scheme the window loads prototype pages from has to be declared before the app is ready.
   declarePrototypeScheme();
@@ -186,6 +190,37 @@ async function bootstrap(): Promise<void> {
 
   const inbox = new InboxStore(app.getPath('userData'));
   const favourites = new FavouritesStore(app.getPath('userData'));
+
+  // The bridge to the court (CONCEPT §15): off until the owner switches it on, with a key sealed by
+  // the operating system's protected storage. The reporter is the only module that talks to it.
+  const keyProtection: KeyProtection = {
+    // On Linux the `basic_text` backend uses a fixed password: that is no protection.
+    available: () =>
+      safeStorage.isEncryptionAvailable() &&
+      !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+    encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+    decrypt: (sealed) => {
+      try {
+        return safeStorage.decryptString(Buffer.from(sealed, 'base64'));
+      } catch {
+        return null;
+      }
+    },
+  };
+  const bridge = new BridgeStore(app.getPath('userData'), keyProtection);
+  const bridgeReporter = new BridgeReporter({
+    store: bridge,
+    sources: () => repository.getSnapshots()?.map((read) => ({ pathKey: read.key, name: read.name, sensitive: false, snapshot: read.snapshot })) ?? null,
+    // The released ideas of the ticked projects are written as intake files, by `intake.ts` alone.
+    intake: {
+      write: writeIntakeIdea,
+      locate: (pathKey) => repository.getProject(pathKey)?.path ?? null,
+      written: (projectPath) => void repository.refreshProject(projectPath),
+    },
+  });
+  repository.onScanned(() => bridgeReporter.changed());
+  bridge.onChange(() => broadcast(IPC.bridgeChanged, bridgeViewOf(bridge, repository)));
+  bridgeReporter.start();
 
   // What the session logs say about the owner's work: the Statistics view and "last worked on"
   // in the Projects view. Started after the repository's first scan, in the background; its cache
@@ -302,6 +337,8 @@ async function bootstrap(): Promise<void> {
     onInboxChanged: updateAttention,
     activity,
     favourites,
+    bridge,
+    bridgeReporter,
     prototypes,
   });
 
@@ -445,6 +482,7 @@ async function bootstrap(): Promise<void> {
   let tornDown: Promise<void> | null = null;
   function teardown(): Promise<void> {
     if (!tornDown) {
+      bridgeReporter.dispose();
       tornDown = Promise.all([engine.stop(), projects.dispose(), repository.dispose(), activity.dispose()])
         .then(() => undefined)
         .finally(() => {

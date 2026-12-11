@@ -1,0 +1,22 @@
+{
+  "contract": 1,
+  "projects": [
+    {
+      "key": "tt-kingdom",
+      "name": "T&T Kingdom",
+      "sensitive": false,
+      "stage": "stable",
+      "milestone": "M32",
+      "sprints": [],
+      "stories": [{ "id": "620", "title": "A story an idea became", "status": "draft" }],
+      "cards": [],
+      "techDebt": 0,
+      "release": "yes",
+      "readAt": "2026-12-10T09:00:00.000Z",
+      "intake": [
+        { "id": "idee-4", "status": "received", "story": null },
+        { "id": "idee-2", "status": "story", "story": "620" }
+      ]
+    }
+  ]
+}

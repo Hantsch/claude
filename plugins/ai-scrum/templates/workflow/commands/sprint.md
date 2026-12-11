@@ -17,7 +17,7 @@ acceptance policy, `changelog-path`, `stage` and `core-journeys`, the `## Releas
 `changelog-style`, `commit-style`) and doc language come from there. If it is missing, stop
 and say: run `/ai-scrum:setup` first. Below, `<sprints>` and `<requirements>` mean the
 corresponding paths from the profile, and `<asks>` means `asks-path`, the cards folder — a
-profile without that key uses `docs/asks`.
+profile without that key uses `docs/asks`. `<friction>` means `friction-path`, the friction notes file — a profile without that key uses `docs/friction.md`.
 
 ## Core principle
 
@@ -154,7 +154,9 @@ that "knew" its agent had stopped while it was still editing the tree has happen
    was interrupted or is asked again, and only phase 4 runs, from step 1.
 3. `git status` must be clean. Foreign uncommitted changes → abort and ask the user. An
    uncommitted card under `<asks>` is not foreign — phase 4 and `/release-check` write the
-   release card without a commit — and rides in this run's next commit that adds everything.
+   release card without a commit — and rides in this run's next commit that adds everything. So
+   does an uncommitted file under `<intake>` (`intake-path`, a profile without the key uses
+   `docs/intake`) or an uncommitted `<friction>` file: a bridge writes the ideas that reach the project there, between sprints.
 4. **The work branch.** `sprint-branch: true` (also when the key is missing) → the sprint
    works on its own branch, named after `sprint-branch-pattern`, cut from `branch-base`.
    `sprint-branch: false` → the work branch **is** `branch-base`: no branch is cut and every
@@ -836,6 +838,20 @@ roadmap check of step 1 says so in the roadmap's `## Stage`; you do not change t
    card is written, **not committed**: a commit after the check would move `HEAD` off the tree
    the verdict and its record name. It rides in the next commit that adds everything, and the
    final report marks it `(uncommitted)`. `yes` and `not tracked` write no card.
+
+## Friction notes
+
+Last step, before your report. Ask: did anything in the setup cost time, force a guess or a
+workaround, and would the next run hit it too? Write at most 3 notes to `<friction>`, in the
+format and under the rules in its head (the file is created from `templates/friction.md`):
+`- YYYY-MM-DD · /<command> · <story, sprint or -> · <what cost time> → <what would have avoided
+it>[ · cause: project|tech-rules|workflow]`. Nothing to note → write nothing. Append only, never
+change or delete a line. Not for a product bug, a failing test of the story or a decision for the
+user (those are a fix, a story, a card). Started by another command as a subagent → write nothing
+and put the notes under a `Friction:` line in your report; only the orchestrator writes the file.
+
+In this command: collect the `Friction:` lines of your refine, build and review agents and write
+at most 3 for the whole run, the ones that cost the most.
 
 ## Closing the run — before the final report
 

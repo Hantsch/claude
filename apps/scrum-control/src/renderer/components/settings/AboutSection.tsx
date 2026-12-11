@@ -94,7 +94,8 @@ export function AboutSection({
           Scrum Control never writes to Claude Code&rsquo;s data and never sends input to a session. Into a project it
           writes one thing: the answer of a card you answer in the Inbox. It has no listening socket and sends no
           telemetry. One request goes out by default: the daily update check against GitHub, which you can turn off
-          under Updates. The exact-context-window lookup is off until you turn it on. Nothing else leaves this machine.
+          under Updates. The exact-context-window lookup is off until you turn it on, and so is the bridge to your
+          kingdom (Court bridge): it reports only the projects you tick. Nothing else leaves this machine.
         </p>
       </div>
       <Row label="Reset to defaults" hint="Puts every setting back, including the project folders. Your projects are not touched.">

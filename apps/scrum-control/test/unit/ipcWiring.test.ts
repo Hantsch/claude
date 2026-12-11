@@ -118,7 +118,7 @@ describe('ipc wiring', () => {
       'windowClose', 'getWindowState', 'onWindowStateChanged', 'onNavigate',
       'getFavourites', 'setFavourite', 'onFavouritesChanged', 'getActivity', 'refreshActivity', 'onActivityChanged',
       'getStory', 'getDoneStories', 'openStoryFile', 'openPrototype', 'getCleanupPlan', 'cleanUpProject',
-      'onPrototypeRefused',
+      'onPrototypeRefused', 'getBridge', 'changeBridge', 'markBridgeProject', 'fetchBridgeIdeas', 'onBridgeChanged',
     ];
     expect(Object.keys(api).sort()).toEqual([...expected].sort());
   });
