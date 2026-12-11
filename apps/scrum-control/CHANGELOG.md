@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.6.0 — 2026-12-11
+
 - **Court bridge.** Scrum Control can report the projects you tick to your own kingdom, so its
   Projektmeister knows where they stand. Settings → Court bridge: the kingdom's address, the key
   (kept in the system's protected storage, never shown again), a switch that is off until you turn
