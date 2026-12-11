@@ -1,7 +1,8 @@
 /**
  * The page of one project: the head with the actions, the figures, what runs now, what waits on
  * the owner, the next sprints, the roadmap, the stories with their sprint, what the project's
- * ai-scrum files weigh, and the live sessions. The head stays in place while the page scrolls.
+ * ai-scrum files weigh, and the live sessions. The head, with its line of chips (the kingdom's
+ * among them once the bridge to the court is set up), stays in place while the page scrolls.
  * The next sprints sit beside "Waiting on you" when the window is wide enough for three columns,
  * else above the roadmap. A story opens its own page (`StoryPage.tsx`).
  *
@@ -12,6 +13,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useAppData } from '../../data.tsx';
+import { kingdomMark } from '../../lib/bridgeModel.ts';
 import { inboxKey } from '../../lib/inboxModel.ts';
 import { statTiles } from '../../lib/repoModel.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -23,6 +25,7 @@ import { RoadmapSection } from './RoadmapSection.tsx';
 import { StorageSection } from './StorageSection.tsx';
 import { IntakeSection, NextSprintsSection, StoriesSection } from './StoriesSection.tsx';
 import { useFlash } from './parts.tsx';
+import { useBridge } from './useBridge.ts';
 import { useBackKey, useProjectOnPage } from './useProjectOnPage.ts';
 import '../../projects-view.css';
 
@@ -37,6 +40,8 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
   const { project, detail, load, read } = useProjectOnPage(projectKey);
   const { flash, run } = useFlash();
   const isWide = useMediaQuery(THREE_COLUMNS);
+  const bridge = useBridge();
+  const kingdom = kingdomMark(bridge.view, projectKey);
 
   const back = useCallback((): void => navigate({ tab: 'projects' }), [navigate]);
   useBackKey(back);
@@ -79,7 +84,18 @@ export function ProjectPage({ projectKey }: { projectKey: string }): React.JSX.E
         rememberedScroll.set(projectKey, event.currentTarget.scrollTop);
       }}
     >
-      <ProjectHeader project={project} detail={detail} crumbs={crumbs} flash={flash} run={run} />
+      <ProjectHeader
+        project={project}
+        detail={detail}
+        crumbs={crumbs}
+        flash={flash}
+        run={run}
+        kingdom={
+          kingdom === null
+            ? null
+            : { mark: kingdom, onMark: (mark) => bridge.mark(projectKey, mark), onOpenSettings: () => navigate({ tab: 'settings' }) }
+        }
+      />
 
       {project.error !== null && (
         <div className="rp-warning" role="status">

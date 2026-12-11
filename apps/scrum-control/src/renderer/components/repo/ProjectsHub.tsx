@@ -11,6 +11,7 @@ import { api } from '../../api.ts';
 import { hasAppModifier } from '../../lib/platform.ts';
 import { useAppData } from '../../data.tsx';
 import { lastActivityByProject } from '../../lib/activityModel.ts';
+import { kingdomMark } from '../../lib/bridgeModel.ts';
 import {
   HUB_FILTERS,
   HUB_SORTS,
@@ -33,6 +34,7 @@ import { ProjectPage } from './ProjectPage.tsx';
 import { StoryPage } from './StoryPage.tsx';
 import { ProjectTile } from './ProjectTile.tsx';
 import { useFlash } from './parts.tsx';
+import { useBridge } from './useBridge.ts';
 import '../../repo.css';
 
 /** What the hub was left on, so a trip to a project page and back (or to another view) finds it as it was. */
@@ -65,6 +67,7 @@ function Hub(): React.JSX.Element {
   const [query, setQueryState] = useState(rememberedQuery);
   const [rescanning, setRescanning] = useState(false);
   const { flash, run } = useFlash();
+  const { view: bridge } = useBridge();
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
@@ -211,6 +214,7 @@ function Hub(): React.JSX.Element {
                   onVsCode={() => vscode(project)}
                   onFolder={() => folder(project)}
                   onFavourite={() => setFavourite(project.key, !project.isFavourite)}
+                  kingdom={kingdomMark(bridge, project.key)}
                 />
               ))}
             </ul>

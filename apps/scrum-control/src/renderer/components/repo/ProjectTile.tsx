@@ -1,11 +1,12 @@
 /**
  * One project of the Projects view as a tile: name, live dot and star, version and WSL chips,
- * branch and when it was last worked on, the sprint's band line, progress with the current
+ * the kingdom chip when the project is reported to the court, branch and when it was last worked on, the sprint's band line, progress with the current
  * milestone, and a foot of counts. The whole tile is one real button (Enter and Space open the
  * page); the quick actions - star, VS Code, folder - sit beside it and fade in on hover or focus
  * without taking any room from the content.
  */
 
+import { kingdomChip, type KingdomMark } from '../../lib/bridgeModel.ts';
 import { formatDateTime } from '../../lib/format.ts';
 import type { HubProject } from '../../lib/repoModel.ts';
 import { attentionNotes, lastWorkedText, liveText, storageText } from '../../lib/repoModel.ts';
@@ -30,9 +31,12 @@ export function ProjectTile({
   onVsCode,
   onFolder,
   onFavourite,
+  kingdom = null,
 }: {
   project: HubProject;
   now: number;
+  /** What the bridge to the court says of this project; null while the bridge is off. */
+  kingdom?: KingdomMark | null;
   onOpen: () => void;
   onVsCode: () => void;
   onFolder: () => void;
@@ -43,6 +47,7 @@ export function ProjectTile({
   const live = liveText(project);
   const worked = lastWorkedText(project.lastActivityAt, now);
   const size = storageText(project.storage);
+  const toKingdom = kingdomChip(kingdom);
   const where = project.elsewhere ? project.path.replace(/[\\/][^\\/]*$/, '') : '';
   return (
     <li className="rp-tile">
@@ -68,6 +73,11 @@ export function ProjectTile({
             <Chip tone="muted">no ai-scrum</Chip>
           )}
           {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
+          {toKingdom !== null && (
+            <Chip tone="info" title={toKingdom.title}>
+              {toKingdom.text}
+            </Chip>
+          )}
           {(scrum?.intakeOpen ?? 0) > 0 && (
             <Chip tone="info" title="Ideas waiting in the project's intake">
               {plural(scrum?.intakeOpen ?? 0, 'idea')}

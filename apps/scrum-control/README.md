@@ -282,7 +282,9 @@ there (see below).
    protected storage (Windows DPAPI, the macOS keychain) and is never shown again; without such
    storage it is refused.
 3. Tick the projects that may be reported (none is ticked at first) and mark the sensitive ones,
-   for example an employer's repository. Both choices stay on this computer.
+   for example an employer's repository. Both choices stay on this computer. While the bridge is
+   switched on, a ticked project shows a `kingdom` chip on its tile, and on its page the chip says when
+   the last report arrived; a click on it opens the status and the same two switches.
 4. Switch **Report to the kingdom** on. Nothing is sent while it is off.
 
 **Ideas.** An idea the King or Queen releases at the court arrives in the project as one new file

@@ -1,7 +1,7 @@
 /**
  * The head of a page about one project, the same on the project page and on a story's page: the
  * way back, the name and the path, the actions (VS Code, folder, path, star), and under it the
- * line of chips that says what the project is doing. It stays in place while the page scrolls.
+ * line of chips that says what the project is doing. All of it stays in place while the page scrolls.
  */
 
 import type { ProjectActionResult, ProjectDetail } from '../../../shared/ipc.ts';
@@ -14,6 +14,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { StickyHeader } from '../ui/StickyHeader.tsx';
 import { ViewHeader } from '../ui/ViewHeader.tsx';
+import { KingdomMenu, type KingdomControl } from './KingdomMenu.tsx';
 import { LiveDot, type Flash } from './parts.tsx';
 
 /** One step of the way back; the last one is where the owner is and has no `onClick`. */
@@ -51,8 +52,11 @@ export function ProjectHeader({
   crumbs,
   flash,
   run,
+  kingdom = null,
 }: {
   project: HubProject;
+  /** The project's place at the court and its marks; null while the bridge is off (and on a story's page). */
+  kingdom?: KingdomControl | null;
   detail: ProjectDetail | null;
   crumbs: readonly Crumb[];
   flash: Flash | null;
@@ -104,45 +108,45 @@ export function ProjectHeader({
             <Icon name="star" filled={project.isFavourite} />
           </button>
         </ViewHeader>
-      </StickyHeader>
-
-      <div className="rp-meta">
-        <div className="rp-meta-chips">
-          {live !== null && (
-            <span className="rp-live">
-              <LiveDot project={project} />
-              {live}
-            </span>
-          )}
-          {project.branch !== null && (
-            <Chip title="Checked-out branch">
-              <Icon name="branch" size={12} />
-              {project.branch}
-            </Chip>
-          )}
-          {stage !== null && !stage.isDefault && <Chip tone="info" title="Stage">{stage.name}</Chip>}
-          {project.hasScrum ? (
-            <Chip tone="info">ai-scrum{scrum?.version != null ? ` ${scrum.version}` : ''}</Chip>
-          ) : (
-            <Chip tone="muted">no ai-scrum</Chip>
-          )}
-          {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
-          {project.needsMe && <Chip tone="warn">needs you</Chip>}
-          {worked !== null && (
-            <span className="rp-worked" title={`Last worked on ${formatDateTime(project.lastActivityAt)}`}>
-              last worked on {worked}
+        <div className="rp-meta">
+          <div className="rp-meta-chips">
+            {live !== null && (
+              <span className="rp-live">
+                <LiveDot project={project} />
+                {live}
+              </span>
+            )}
+            {project.branch !== null && (
+              <Chip title="Checked-out branch">
+                <Icon name="branch" size={12} />
+                {project.branch}
+              </Chip>
+            )}
+            {stage !== null && !stage.isDefault && <Chip tone="info" title="Stage">{stage.name}</Chip>}
+            {project.hasScrum ? (
+              <Chip tone="info">ai-scrum{scrum?.version != null ? ` ${scrum.version}` : ''}</Chip>
+            ) : (
+              <Chip tone="muted">no ai-scrum</Chip>
+            )}
+            {project.isWsl && <Chip title="Runs on WSL">WSL</Chip>}
+            {kingdom !== null && <KingdomMenu {...kingdom} now={now} />}
+            {project.needsMe && <Chip tone="warn">needs you</Chip>}
+            {worked !== null && (
+              <span className="rp-worked" title={`Last worked on ${formatDateTime(project.lastActivityAt)}`}>
+                last worked on {worked}
+              </span>
+            )}
+          </div>
+          {flash !== null && (
+            <span className={`rp-flash inline${flash.ok ? '' : ' bad'}`} role="status">
+              <Icon name={flash.ok ? 'check' : 'alert'} size={14} />
+              <span className="ellipsis" title={flash.text}>
+                {flash.text}
+              </span>
             </span>
           )}
         </div>
-        {flash !== null && (
-          <span className={`rp-flash inline${flash.ok ? '' : ' bad'}`} role="status">
-            <Icon name={flash.ok ? 'check' : 'alert'} size={14} />
-            <span className="ellipsis" title={flash.text}>
-              {flash.text}
-            </span>
-          </span>
-        )}
-      </div>
+      </StickyHeader>
     </>
   );
 }

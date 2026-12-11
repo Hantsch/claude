@@ -717,7 +717,10 @@ only one that carries the owner's own data, so it is built to send as little as 
 **The rules.** The PC connects outwards; the court never connects in, and the one answer the app acts on is
 the list of ideas the owner released (below); every other answer is read for a status line. The bridge is off until the owner switches it on in
 Settings → Court bridge, needs an address and a key, and reports no project until the owner ticks
-it; a project can also be marked sensitive. Ticks, marks and the address live in the app's data dir
+it; a project can also be marked sensitive. Both marks are set there or on the project's page
+(the `kingdom` chip in its head opens them with the status and the time of the last report), and a
+ticked project carries a `kingdom` chip on its tile (`- sensitive` when marked so). Projects shows
+none of it while the bridge is off. Ticks, marks and the address live in the app's data dir
 (`bridge.json`) and are never written to a project. Which projects exist to tick is the
 repository's list (the development folders), so a project outside them cannot be reported.
 

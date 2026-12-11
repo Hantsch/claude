@@ -11,6 +11,15 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **The kingdom in Projects.** While the court bridge is switched on, a project that is ticked for
+  it carries a `kingdom` chip on its tile (`kingdom - sensitive` when marked so). On a project's
+  page the chip says when the last report arrived (`kingdom - 2m ago`, or `waiting`, `failing`,
+  `not reported`) and opens a panel
+  with the status, the last failure and the same two switches as Settings: report to the kingdom,
+  and sensitive.
+- **The page's chip line stays put.** The line with the branch, version and status chips is part
+  of a project page's head now and no longer scrolls away.
+
 ## 0.6.0 — 2026-12-11
 
 - **Court bridge.** Scrum Control can report the projects you tick to your own kingdom, so its
