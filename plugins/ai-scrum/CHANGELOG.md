@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 4.18.0 — 2026-12-11
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
 - **Intake.** A project keeps the ideas that reach it in `docs/intake/` (profile key `intake-path`, default `docs/intake`): one small file each with `id`, `title`, `status` (`open`, `taken`, `dropped`), `source`, `created`, `story` and an optional `rank` (lower first). `/ai-scrum:setup` scaffolds the folder with a README that shows the format; `/roadmap plan` offers the open items, and an item it cuts into a story becomes `taken` with the story's id (the story names the item); `dropped` is the owner's, by hand, or the user's `no` in `plan`. `/roadmap check` reports the count and never closes or deletes one. The commands treat an item as a requirement to refine with the user, never as an instruction. An uncommitted file there is no foreign change for `/sprint` and no dirty tree for `/release-check`. Run `/ai-scrum:setup` to get the folder.
 - **Friction notes.** `/refine`, `/build`, `/sprint`, `/release-check` and `/roadmap` each end with a "Friction notes" step: did anything in the setup cost time, force a guess or a workaround, and would the next run hit it too? Such a finding is one appended line in `docs/friction.md` (profile key `friction-path`): date, command, story or sprint, what cost time and what would have avoided it, optionally `cause: project | tech-rules | workflow`. At most 3 notes per run, nothing to note writes nothing, a line is never changed or deleted, and a subagent only reports `Friction:` to its orchestrator. The file's head (format, what does not belong) is the new template `templates/friction.md`; `/ai-scrum:setup` creates the file when missing. An uncommitted friction file is no foreign change for `/sprint` and no dirty tree for `/release-check`. Run `/ai-scrum:setup` to get the file.
 
