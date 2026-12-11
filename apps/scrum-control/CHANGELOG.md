@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.7.0 — 2026-12-11
+
 - **The kingdom in Projects.** While the court bridge is switched on, a project that is ticked for
   it carries a `kingdom` chip on its tile (`kingdom - sensitive` when marked so). On a project's
   page the chip says when the last report arrived (`kingdom - 2m ago`, or `waiting`, `failing`,
