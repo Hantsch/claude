@@ -21,6 +21,9 @@ section on release.
 - **The report names the project's idea files.** With an `ideas-path`, the report to the court also
   carries each idea file's id, title, date, stories and a summary (its first paragraph, at most 300
   characters) - never the rest of the file or its path. A project without the key sends none.
+
+## 0.7.0 — 2026-12-11
+
 - **The kingdom in Projects.** While the court bridge is switched on, a project that is ticked for
   it carries a `kingdom` chip on its tile (`kingdom - sensitive` when marked so). On a project's
   page the chip says when the last report arrived (`kingdom - 2m ago`, or `waiting`, `failing`,
