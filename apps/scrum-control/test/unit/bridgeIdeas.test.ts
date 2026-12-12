@@ -32,7 +32,12 @@ const flush = async (): Promise<void> => {
 describe('reading the court\'s ideas', () => {
   it('takes the example answer as it is and turns an idea into what intakeFile needs', () => {
     const read = readIdeas(example('ideas-response.json'));
-    expect(read).toEqual({ ideas: [expect.objectContaining({ id: 'idee-4', project: 'kingdom', place: 2 })], dropped: 0 });
+    expect(read).toEqual({
+      ideas: [expect.objectContaining({ id: 'idee-4', project: 'kingdom', place: 2 })],
+      dropped: 0,
+      order: [{ project: 'kingdom', ids: ['idee-4', 'vorratsliste-plan', 'idee-7'] }],
+    });
+    expect(readIdeas({ ideas: [] })!.order).toEqual([]);
     expect(intakeIdeaOf(read!.ideas[0]!)).toEqual({
       id: 'idee-4',
       title: 'Vorratsliste',

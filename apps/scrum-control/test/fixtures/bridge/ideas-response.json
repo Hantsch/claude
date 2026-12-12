@@ -11,5 +11,8 @@
       "releasedAt": "2026-12-10T09:00:00.000Z",
       "place": 2
     }
+  ],
+  "order": [
+    { "project": "kingdom", "ids": ["idee-4", "vorratsliste-plan", "idee-7"] }
   ]
 }

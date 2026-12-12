@@ -5,11 +5,11 @@
  * project's intake (missing, without ai-scrum's README, outside the project) gets nothing.
  */
 
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { intakeFile, parseIntake } from '../../src/core/scrum/parser.ts';
-import { writeIntakeIdea } from '../../src/main/intake.ts';
+import { writeIntakeIdea, writeOrder } from '../../src/main/intake.ts';
 import { makeTempDir } from '../fixtures/tempDir.ts';
 
 const idea = { id: 'idee-4', title: 'Vorratsliste', text: 'Mehl, Salz, Honig und Hefe.', source: 'Kingdom, the King', created: '2026-12-10', rank: 2 };
@@ -100,5 +100,47 @@ describe('writing an idea into the intake', () => {
     const bare = await makeTempDir('sc-intake-bare-');
     expect(await writeIntakeIdea({ projectPath: bare, folder: 'docs/intake' }, idea)).toMatchObject({ ok: false, reason: 'unknown-intake' });
     expect(await names(bare)).toEqual([]);
+  });
+});
+
+describe('writing the order of the ideas', () => {
+  it("writes the court's order of the ideas into ORDER.md and nothing else", async () => {
+    const { root, folder } = await project({ folder: 'docs/ideas' });
+    await writeFile(join(root, folder, 'wetter.md'), 'an idea file\n');
+    expect(await writeOrder({ projectPath: root, folder }, ['wetter', 'idee-4'])).toEqual({ ok: true });
+    expect(await writeOrder({ projectPath: root, folder }, ['idee-4', 'wetter'])).toEqual({ ok: true });
+    const text = await readFile(join(root, folder, 'ORDER.md'), 'utf8');
+    expect(text).toMatch(/do not edit/);
+    expect(text.split('\n').filter((line) => /^\d+\. /.test(line))).toEqual(['1. idee-4', '2. wetter']);
+    expect(await names(join(root, folder))).toEqual(['ORDER.md', 'README.md', 'wetter.md']);
+    expect(await readFile(join(root, folder, 'wetter.md'), 'utf8')).toBe('an idea file\n');
+  });
+
+  it('does not rewrite ORDER.md when its content would be the same', async () => {
+    const { root, folder } = await project({ folder: 'docs/ideas' });
+    await writeOrder({ projectPath: root, folder }, ['a', 'b']);
+    const file = join(root, folder, 'ORDER.md');
+    const old = new Date('2020-01-01T00:00:00Z');
+    await utimes(file, old, old);
+    expect(await writeOrder({ projectPath: root, folder }, ['a', 'b'])).toEqual({ ok: true });
+    expect((await stat(file)).mtime.getTime()).toBe(old.getTime());
+    await writeOrder({ projectPath: root, folder }, ['b', 'a']);
+    expect((await stat(file)).mtime.getTime()).not.toBe(old.getTime());
+  });
+
+  it('makes no folder, leaves a link alone and takes no id that is not a plain name', async () => {
+    const { root, folder } = await project({ folder: 'docs/ideas' });
+    expect((await writeOrder({ projectPath: root, folder: 'docs/none' }, ['a'])).ok).toBe(false);
+    expect(await names(join(root, 'docs'))).toEqual(['ideas']);
+    expect((await writeOrder({ projectPath: root, folder }, ['../x'])).ok).toBe(false);
+    expect((await writeOrder({ projectPath: root, folder: '../elsewhere' }, ['a'])).ok).toBe(false);
+    await writeFile(join(root, 'target.md'), 'mine');
+    try {
+      await symlink(join(root, 'target.md'), join(root, folder, 'ORDER.md'));
+    } catch {
+      return; // no symlink rights on this machine
+    }
+    expect((await writeOrder({ projectPath: root, folder }, ['a'])).ok).toBe(false);
+    expect(await readFile(join(root, 'target.md'), 'utf8')).toBe('mine');
   });
 });

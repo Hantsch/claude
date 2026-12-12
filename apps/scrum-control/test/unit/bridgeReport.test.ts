@@ -5,13 +5,14 @@
  * is the source of truth.
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseCourtAddress, reportUrl } from '../../src/core/bridge/address.ts';
-import { BRIDGE_CONTRACT_VERSION, checkBridgeReport } from '../../src/core/bridge/contract.ts';
+import { BRIDGE_CONTRACT_VERSION, BRIDGE_LIMITS, checkBridgeReport, type BridgeReport } from '../../src/core/bridge/contract.ts';
 import { bridgeKeys, buildReport, reportFingerprint, type BridgeSource } from '../../src/core/bridge/report.ts';
 import type { Snapshot } from '../../src/core/scrum/parser.ts';
-import { kingdomSnapshot, notesSnapshot, SECRET_PATH, SECRET_TEXT } from '../fixtures/bridge/snapshots.ts';
+import { kingdomSnapshot, kingdomSnapshotWithCards, kingdomSnapshotWithIdeas, notesSnapshot, SECRET_PATH, SECRET_TEXT } from '../fixtures/bridge/snapshots.ts';
 
 const example = (name: string): unknown => JSON.parse(readFileSync(new URL(`../fixtures/bridge/${name}`, import.meta.url), 'utf8'));
 
@@ -20,25 +21,47 @@ const sources = (): BridgeSource[] => [
   { pathKey: 'c:/dev/notes', name: 'Private notes', sensitive: true, snapshot: notesSnapshot() },
 ];
 
-const PROJECT_FIELDS = ['key', 'name', 'sensitive', 'stage', 'milestone', 'sprints', 'stories', 'cards', 'techDebt', 'release', 'readAt'];
+const PROJECT_FIELDS = ['key', 'name', 'sensitive', 'stage', 'milestone', 'sprints', 'stories', 'cards', 'techDebt', 'release', 'readAt', 'lastRelease'];
+
+// The example lists an idea's stories in id order; the report puts the not-done ones first (own test below).
+const byId = (report: BridgeReport): BridgeReport => ({
+  ...report,
+  projects: report.projects.map((p) => ({ ...p, intake: p.intake?.map((i) => ({ ...i, stories: i.stories?.slice().sort((a, b) => a.id.localeCompare(b.id)) })) })),
+});
 
 describe('buildReport', () => {
-  it('builds the Kingdom\'s example payload from fixture projects (AC5)', () => {
-    expect(buildReport(sources())).toEqual(example('report.json'));
+  it('builds the Kingdom\'s version-2 example from fixture projects', () => {
+    expect(byId(buildReport(sources()))).toEqual(byId(example('report-v2.json') as BridgeReport));
   });
 
   it('fits the contract, and the contract\'s own checks still tell the good example from the bad one', () => {
     expect(checkBridgeReport(buildReport(sources())).ok).toBe(true);
+    expect(checkBridgeReport(example('report-v2.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report-with-intake.json')).ok).toBe(true);
+    expect(checkBridgeReport(example('report-with-ideas.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report-bad.json')).ok).toBe(false);
     expect(buildReport([]).contract).toBe(BRIDGE_CONTRACT_VERSION);
+  });
+
+  it('maps cards to kind, title and holdsWork, with no other field', () => {
+    const report = buildReport([{ pathKey: 'c:/dev/kingdom', name: 'T&T Kingdom', sensitive: false, snapshot: kingdomSnapshotWithCards() }]);
+    const cards = report.projects[0]!.cards;
+    expect(cards.map((c) => [c.id, c.kind, c.holdsWork])).toEqual([['A012', 'decide', true], ['A013', 'look', false], ['A014', 'do', false], ['A015', 'look', false]]);
+    for (const card of cards) expect(Object.keys(card).sort()).toEqual(['holdsWork', 'id', 'kind', 'title']);
+    expect(JSON.stringify(report)).not.toContain(SECRET_TEXT);
+    expect(checkBridgeReport(report).ok).toBe(true);
   });
 
   it('holds only the contract\'s fields: no path, no code, no story text, no session data (AC6)', () => {
     const report = buildReport(sources());
     for (const project of report.projects) {
-      expect(Object.keys(project).sort()).toEqual([...PROJECT_FIELDS].sort());
+      expect(Object.keys(project).sort()).toEqual([...PROJECT_FIELDS, ...(project.intake === undefined ? [] : ['intake'])].sort());
+      if (project.lastRelease) expect(Object.keys(project.lastRelease).sort()).toEqual(['date', 'version']);
+      for (const item of project.intake ?? []) {
+        expect(Object.keys(item).sort()).toEqual(['id', 'status', 'stories', 'story']);
+        for (const idea of item.stories ?? []) expect(Object.keys(idea).sort()).toEqual(['doneOn', 'id', 'sprint', 'status', 'title']);
+      }
       for (const sprint of project.sprints) expect(Object.keys(sprint).sort()).toEqual(['id', 'status', 'storiesDone', 'storiesTotal', 'title']);
       for (const story of project.stories) expect(Object.keys(story).sort()).toEqual(['id', 'status', 'title']);
       for (const card of project.cards) expect(Object.keys(card).sort()).toEqual(['holdsWork', 'id', 'kind', 'title']);
@@ -52,13 +75,13 @@ describe('buildReport', () => {
   });
 
   it('reports the intake items of a project whose ai-scrum knows the intake: id, status and story, the fates first', () => {
-    const item = (id: string, status: string, story: string | null) => ({ id, path: `docs/intake/${id}.md`, title: `T ${id}`, status, source: 'Kingdom', created: null, story, rank: null, text: SECRET_TEXT });
+    const item = (id: string, status: string, story: string | null) => ({ id, path: `docs/intake/${id}.md`, title: `T ${id}`, status, source: 'Kingdom', created: null, story, storyIds: story === null ? [] : [story], stories: [], rank: null, text: SECRET_TEXT });
     const snapshot = { ...kingdomSnapshot(), intakeKnown: true, intakeFolder: 'docs/intake', intake: [item('o1', 'open', null), item('t1', 'taken', '620'), item('d1', 'dropped', null)] } as unknown as Snapshot;
     const report = buildReport([{ pathKey: 'a', name: 'kingdom', sensitive: false, snapshot }]);
     expect(report.projects[0]!.intake).toEqual([
-      { id: 't1', status: 'taken', story: '620' },
-      { id: 'd1', status: 'dropped', story: null },
-      { id: 'o1', status: 'open', story: null },
+      { id: 't1', status: 'taken', story: '620', stories: [] },
+      { id: 'd1', status: 'dropped', story: null, stories: [] },
+      { id: 'o1', status: 'open', story: null, stories: [] },
     ]);
     expect(checkBridgeReport(report).ok).toBe(true);
     expect(JSON.stringify(report)).not.toContain(SECRET_TEXT);
@@ -70,15 +93,72 @@ describe('buildReport', () => {
   });
 
   it('leaves the intake out while the project\'s ai-scrum does not know it, and reports an empty one as empty', () => {
-    expect('intake' in buildReport(sources()).projects[0]!).toBe(false);
+    expect('intake' in buildReport(sources()).projects[1]!).toBe(false);
     const known = { ...kingdomSnapshot(), intakeKnown: true, intake: [] } as unknown as Snapshot;
     expect(buildReport([{ pathKey: 'a', name: 'kingdom', sensitive: false, snapshot: known }]).projects[0]!.intake).toEqual([]);
+  });
+
+  it('puts the stories not done first, clips them and reports at most the contract\'s limit', () => {
+    const idea = (id: string, status: string) => ({ id, title: 'x'.repeat(500), status, sprint: null, doneOn: null });
+    const many = [idea('d1', 'done'), idea('n1', 'ready'), ...Array.from({ length: 30 }, (_, i) => idea(`m${i}`, 'draft'))];
+    const item = { id: 'i', path: 'p', title: 't', status: 'open', source: 's', created: null, story: null, storyIds: [], stories: many, rank: null, text: SECRET_TEXT };
+    const snapshot = { ...kingdomSnapshot(), intakeKnown: true, intake: [item] } as unknown as Snapshot;
+    const report = buildReport([{ pathKey: 'a', name: 'kingdom', sensitive: false, snapshot }]);
+    const stories = report.projects[0]!.intake![0]!.stories!;
+    expect(stories).toHaveLength(BRIDGE_LIMITS.ideaStories);
+    expect(stories[0]!.id).toBe('n1');
+    expect(stories.some((st) => st.id === 'd1')).toBe(false);
+    expect([...stories[0]!.title]).toHaveLength(BRIDGE_LIMITS.title);
+    expect(checkBridgeReport(report).ok).toBe(true);
+  });
+
+  it('builds the Kingdom\'s example with idea files', () => {
+    const sourcesWithIdeas = [sources()[0]!, sources()[1]!].map((s, i) => (i === 0 ? { ...s, snapshot: kingdomSnapshotWithIdeas() } : s));
+    expect(byId(buildReport(sourcesWithIdeas))).toEqual(byId(example('report-with-ideas.json') as BridgeReport));
+  });
+
+  it('holds only the contract\'s fields of an idea file', () => {
+    const text = JSON.stringify(buildReport([{ pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot: kingdomSnapshotWithIdeas() }]));
+    expect(text).not.toContain(SECRET_TEXT);
+    expect(text).not.toContain('secret-folder');
+  });
+
+  it('drops an idea whose id the contract would refuse, and the report stays valid', () => {
+    const snapshot = kingdomSnapshotWithIdeas();
+    const bad = { ...snapshot.ideas![0]!, id: 'Big Idea' };
+    const report = buildReport([{ pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot: { ...snapshot, ideas: [bad, ...snapshot.ideas!] } }]);
+    expect(report.projects[0]!.ideas!.map((i) => i.id)).not.toContain('Big Idea');
+    expect(checkBridgeReport(report).ok).toBe(true);
+  });
+
+  it('sends no date the contract would refuse: a typed one becomes null and the report stays valid', () => {
+    const snapshot = kingdomSnapshotWithIdeas();
+    const first = snapshot.ideas![0]!;
+    const story = { id: '1', title: 'S', status: 'done', sprint: 'S1', doneOn: '2026-13-45' };
+    const idea = { ...first, date: '12.12.2026', stories: [story] };
+    const report = buildReport([
+      { pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot: { ...snapshot, ideas: [idea], lastRelease: { version: '1.0.0', date: 'soon' } } },
+    ]);
+    const project = report.projects[0]!;
+    expect(project.ideas![0]!.date).toBeNull();
+    expect(project.ideas![0]!.stories[0]!.doneOn).toBeNull();
+    expect(project.lastRelease).toEqual({ version: '1.0.0', date: null });
+    expect(checkBridgeReport(report).ok).toBe(true);
+  });
+
+  it('leaves ideas out when a project holds none', () => {
+    expect(buildReport(sources()).projects[0]).not.toHaveProperty('ideas');
+  });
+
+  it('the contract file is byte for byte the one the Kingdom keeps', () => {
+    const text = readFileSync(new URL('../../src/core/bridge/contract.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('c6d8d9d3e82489e75ec665193e7fcd0ea01e8f42436aa0e9ab34d350d67eb556');
   });
 
   it('keeps long and empty texts inside the contract', () => {
     const snapshot = kingdomSnapshot();
     snapshot.stories[0]!.title = 'x'.repeat(500);
-    snapshot.stories[1]!.title = '   ';
+    snapshot.stories.push({ ...snapshot.stories[0]!, title: '   ' });
     const report = buildReport([{ pathKey: 'a', name: 'a'.repeat(300), sensitive: false, snapshot }]);
     expect(checkBridgeReport(report).ok).toBe(true);
     expect([...report.projects[0]!.stories[0]!.title]).toHaveLength(200);

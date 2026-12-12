@@ -297,8 +297,12 @@ describe('architecture boundaries', () => {
 
     // 1. Exactly one write, and it cannot replace a file: exclusive create. No other fs verb:
     //    nothing is made a folder, moved, appended to or deleted.
-    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(1);
+    //    The one other write is the court's ORDER.md in the ideas folder: the whole file, a fixed name.
+    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(2);
     expect(body).toMatch(/await writeFile\(file, text, \{ encoding: 'utf8', flag: 'wx' \}\)/);
+    expect(body).toMatch(/await writeFile\(file, next, 'utf8'\)/);
+    expect(body).toMatch(/const next = orderText\(ids\);/);
+    expect(body).toMatch(/const ORDER_FILE = 'ORDER\.md'/);
     expect(body.replace(/\bwriteFile\s*\(/g, '')).not.toMatch(FS_WRITE);
 
     // 2. The name is the parser's and plain, the folder is resolved inside the project (symlinks

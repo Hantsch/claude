@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **An intake item lists every story cut from it.** The item's `story:` field is `none`, one id, or a comma-separated list (`story: 612, 615`). `/roadmap plan` writes the list when it takes an item, and appends a further story cut from an item already `taken`; `/refine` appends the id of a story it splits off or adds from such a story. The intake README shows the format. Nothing else in the item changes.
+- **`ideas-path`, a folder of the project's own idea notes.** A new optional profile key, `none` in the template and without a default: a project that does not name a folder has none, and `/ai-scrum:setup` neither asks for it nor creates a folder. The Scrum Control app reads the notes and reports them to the Kingdom's court.
+- **`/roadmap plan` offers your idea notes.** With an `ideas-path`, the open notes (those without a `stories:` line) are listed after the intake items, in the order of `<ideas-path>/ORDER.md` (written by the court through Scrum Control) when that file exists, the rest after it by date. A note you take becomes a story whose requirement starts with `Idea: <name>`, and the story id is added to the note's frontmatter as `stories: [<id>, ...]`. On your word an open intake item is filed as a note of its own, linked by `intake: <id>`. Nothing else in a note changes, and `ORDER.md` is never edited.
+
 ## 4.18.0 — 2026-12-11
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

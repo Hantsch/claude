@@ -35,7 +35,7 @@ The idea's text, as the one who had it wrote it. Free text, as long as it needs 
 | `status` | `open`, then `taken` (a story was cut from it), or `dropped` |
 | `source` | where it came from, one line |
 | `created` | the date |
-| `story` | `none`, or the id of the story that took it |
+| `story` | `none`, one story id, or the ids of every story cut from it, separated by commas (`story: 612, 615`) |
 | `rank` | optional, a plain number, lower first: the order the sender gave; no `rank` sorts after the ranked ones |
 
 `/roadmap plan` sets `status: taken` and the `story` id when it cuts a story from an item, and

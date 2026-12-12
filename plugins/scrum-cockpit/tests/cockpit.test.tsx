@@ -9,6 +9,8 @@ import {
   intakeFile,
   parseIntake,
   parseFrictionLine,
+  parseLastRelease,
+  sprintDoneOn,
   isArchitectDue,
   isDebtDue,
   isDone,
@@ -1669,6 +1671,8 @@ test('the scanner reads the intake items with every field, by rank, and skips a 
     source: 'Kingdom, the King',
     created: '2026-12-10',
     story: '042',
+    storyIds: ['042'],
+    stories: [{ id: '042', title: '042', status: 'unknown', sprint: null, doneOn: null }],
     rank: 2,
     text: 'Dig a moat.\n\nSecond paragraph.',
   })
@@ -1750,6 +1754,146 @@ test('intakeFile: the same idea id is the same file name, the text parses back, 
   expect(item).toMatchObject({ status: 'open', story: null, rank: null, text: 'body' })
 })
 
+// --- what became of an idea: its stories and the project's last release ---
+
+const intakeOf = (id: string, story: string) => `---\nid: ${id}\ntitle: Idea ${id}\nstatus: taken\nstory: ${story}\n---\n\nText`
+const sprintOf = (id: string, status: string, ids: string[]) =>
+  `---\nsprint: ${id}\nstatus: ${status}\n---\n\n# Sprint ${id} — x\n\n## Stories\n\n${ids.map(i => `- [x] ${i} — s${i}`).join('\n')}\n`
+
+// The base project plus an intake, done stories and done sprints; every read is recorded.
+function ideaProject(files: Record<string, string>, dirs: Record<string, { name: string; isDir: boolean }[]>) {
+  const all: Record<string, string> = { ...FILES, ...files }
+  const listing = { ...DIRS, ...dirs }
+  const reads: string[] = []
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => {
+      reads.push(p)
+      return all[p] ?? null
+    },
+    list: async p => listing[p] ?? [],
+  }
+  return { r, reads }
+}
+
+const entries = (names: string[], isDir = false) => names.map(name => ({ name, isDir }))
+
+test('an intake item names every story cut from it, one or several', () => {
+  expect(parseIntake('p.md', intakeOf('a', '612, 615'))).toMatchObject({ story: '612', storyIds: ['612', '615'], stories: [] })
+  expect(parseIntake('p.md', intakeOf('a', '042'))).toMatchObject({ story: '042', storyIds: ['042'] })
+  expect(parseIntake('p.md', intakeOf('a', '612,615 # a comment'))).toMatchObject({ storyIds: ['612', '615'] })
+  expect(parseIntake('p.md', intakeOf('a', 'none'))).toMatchObject({ story: null, storyIds: [] })
+  expect(parseIntake('p.md', '---\nid: a\ntitle: A\nstatus: open\n---\n')).toMatchObject({ story: null, storyIds: [] })
+})
+
+test("the scanner reads each intake item's stories with status and sprint: open, done and only indexed", async () => {
+  const { r } = ideaProject(
+    {
+      '/proj/docs/intake/moat.md': intakeOf('moat', '0266, 305, 310, 999'),
+      '/proj/docs/intake/sign.md': intakeOf('sign', '280'),
+      // A file in done/ is done, whatever its frontmatter still says.
+      '/proj/docs/requirements/done/310-moat.md': '---\nid: 310\ntitle: Dig the moat\nstatus: in-progress\n---\n',
+      '/proj/docs/requirements/done/INDEX.md': '- 305 — Drawbridge · S01 · ok\n- 310 — Moat (index) · — · ok\n',
+      '/proj/docs/sprints/done/S01/sprint.md': sprintOf('S01', 'done', ['305']),
+      '/proj/docs/sprints/done/S02/sprint.md': sprintOf('S02', 'done', ['0310']),
+    },
+    {
+      '/proj/docs/intake': entries(['moat.md', 'sign.md']),
+      '/proj/docs/requirements/done': entries(['310-moat.md', 'INDEX.md']),
+    },
+  )
+  const snap = await scan(r, '/proj', 0)
+  const moat = snap.intake.find(i => i.id === 'moat')!
+  expect(moat.stories).toEqual([
+    { id: '266', title: 'Release waits for a green CI run', status: 'draft', sprint: 'S36', doneOn: null },
+    { id: '305', title: 'Drawbridge', status: 'done', sprint: 'S01', doneOn: null },
+    // No sprint slot in its index line: the done sprint whose list names it.
+    { id: '310', title: 'Dig the moat', status: 'done', sprint: 'S02', doneOn: null },
+    { id: '999', title: '999', status: 'unknown', sprint: null, doneOn: null },
+  ])
+  expect(snap.intake.find(i => i.id === 'sign')!.stories).toEqual([
+    { id: '280', title: 'Installer signs the binary', status: 'ready', sprint: null, doneOn: null },
+  ])
+})
+
+test("a story's done date is its done sprint's last progress line, and none without a sprint or while the sprint runs", async () => {
+  expect(sprintDoneOn('- 2026-11-01 09:00 · S02 · sprint · started\n- 2026-11-03 17:45 · S02 · review · done\n- 09:00:01 · x\n')).toBe('2026-11-03')
+  expect(sprintDoneOn('- 2026-11-01T09:00:00 · started\n')).toBe('2026-11-01')
+  expect(sprintDoneOn('- 09:52:01 · 266 · build · started\n')).toBeNull()
+  expect(sprintDoneOn('')).toBeNull()
+
+  const { r, reads } = ideaProject(
+    {
+      '/proj/docs/intake/moat.md': intakeOf('moat', '305, 306, 268, 281'),
+      '/proj/docs/requirements/done/INDEX.md': '- 305 — Drawbridge · S2 · ok\n- 306 — Gate · — · ok\n- 268 — Tower · S36 · ok\n',
+      '/proj/docs/requirements/281-flag.md': '---\nid: 281\ntitle: Flag on the tower\nstatus: done\n---\n',
+      '/proj/docs/sprints/done/S02/sprint.md': sprintOf('S02', 'done', ['305']),
+      '/proj/docs/sprints/done/S02/progress.md': '- 2026-11-01 09:00 · S02 · sprint · started\n- 2026-11-03 17:45 · S02 · review · done\n',
+      '/proj/docs/sprints/done/S01/progress.md': '- 2026-10-01 09:00 · S01 · review · done\n',
+      // Done, but not yet moved to done/.
+      '/proj/docs/sprints/S37/sprint.md': sprintOf('S37', 'done', ['281']),
+      '/proj/docs/sprints/S37/progress.md': '- 2026-12-01 10:00 · S37 · build · started\n- 2026-12-02 16:30 · S37 · review · done\n',
+      '/proj/docs/sprints/S36/progress.md': '- 2026-12-09 09:00 · 268 · story · done\n',
+    },
+    {
+      '/proj/docs/intake': entries(['moat.md']),
+      '/proj/docs/requirements': [...DIRS['/proj/docs/requirements']!, { name: '281-flag.md', isDir: false }],
+      '/proj/docs/sprints': [...DIRS['/proj/docs/sprints']!, { name: 'S37', isDir: true }],
+    },
+  )
+  const snap = await scan(r, '/proj', 0)
+  expect(snap.intake[0]!.stories.map(s => [s.id, s.sprint, s.doneOn])).toEqual([
+    ['305', 'S2', '2026-11-03'],
+    // Built without a sprint: no done date.
+    ['306', null, null],
+    // Its sprint S36 still runs.
+    ['268', 'S36', null],
+    ['281', 'S37', '2026-12-02'],
+  ])
+  // Only the progress of the done sprints a story names is read, never every done sprint's.
+  expect(reads.filter(p => /\/done\/S\d+\/progress\.md$/.test(p))).toEqual(['/proj/docs/sprints/done/S02/progress.md'])
+})
+
+test('the last release is the topmost version heading of the changelog, a tagged one in version-section style, and none without one', async () => {
+  const keep = '# Changelog\n\n## Unreleased\n\n- x\n\n## 0.22.0 — 2026-12-10\n\n- y\n\n## 0.21.0 — 2026-12-01\n'
+  expect(parseLastRelease(keep, null, [])).toEqual({ version: '0.22.0', date: '2026-12-10' })
+  expect(parseLastRelease('# Changelog\n\n## [Unreleased]\n\n## [1.2.0] - 2026-11-30\n', 'unreleased', [])).toEqual({ version: '1.2.0', date: '2026-11-30' })
+  // A heading without a date has none: never the date of an older release.
+  expect(parseLastRelease('### v4.18.0\n\n## 4.17.0 — 2026-01-01\n', null, [])).toEqual({ version: '4.18.0', date: null })
+  expect(parseLastRelease('```\n## 9.9.9 — 2026-01-01\n```\n## 1.0.0\n', null, [])).toEqual({ version: '1.0.0', date: null })
+  expect(parseLastRelease('# Changelog\n\n## Unreleased\n\n- x\n', null, [])).toBeNull()
+  // In version-section style the open block is a version heading too: only a tagged one is released.
+  const sections = '# Changelog\n\n## 1.3.0 — 2026-12-11\n\n- open\n\n## 1.2.0 — 2026-12-01\n'
+  expect(parseLastRelease(sections, 'version-section', ['v1.2.0'])).toEqual({ version: '1.2.0', date: '2026-12-01' })
+  expect(parseLastRelease(sections, 'version-section', ['1.3.0', 'v1.2.0'])).toEqual({ version: '1.3.0', date: '2026-12-11' })
+  expect(parseLastRelease(sections, 'version-section', [])).toBeNull()
+
+  // The base project has no changelog.
+  expect((await scan(reader, '/proj', 0)).lastRelease).toBeNull()
+  const profile = FILES['/proj/.claude/ai-scrum.md']!
+  const withoutKey = ideaProject({ '/proj/CHANGELOG.md': keep }, {})
+  expect((await scan(withoutKey.r, '/proj', 0)).lastRelease).toEqual({ version: '0.22.0', date: '2026-12-10' })
+  const none = ideaProject({ '/proj/CHANGELOG.md': keep, '/proj/.claude/ai-scrum.md': `${profile}\nchangelog-path: none` }, {})
+  expect((await scan(none.r, '/proj', 0)).lastRelease).toBeNull()
+  const tagged = ideaProject(
+    {
+      '/proj/docs/version.md': sections,
+      '/proj/.claude/ai-scrum.md': `${profile}\nchangelog-path: docs/version.md <!-- user-facing -->\nchangelog-style: version-section`,
+      '/proj/.git/packed-refs': '# pack-refs with: peeled\nabc123 refs/tags/v1.2.0\n^def456\nabc124 refs/heads/old\n',
+    },
+    {},
+  )
+  expect((await scan(tagged.r, '/proj', 0)).lastRelease).toEqual({ version: '1.2.0', date: '2026-12-01' })
+  const loose = ideaProject(
+    {
+      '/proj/docs/version.md': sections,
+      '/proj/.claude/ai-scrum.md': `${profile}\nchangelog-path: docs/version.md\nchangelog-style: version-section`,
+    },
+    { '/proj/.git/refs/tags': entries(['1.3.0']) },
+  )
+  expect((await scan(loose.r, '/proj', 0)).lastRelease).toEqual({ version: '1.3.0', date: '2026-12-11' })
+})
+
 // --- the friction notes ---
 
 const FRICTION_FILE = [
@@ -1800,4 +1944,78 @@ test('a project without a friction file scans as before, and friction-path moves
   const moved = await scan(r, '/proj', 0)
   expect(moved.friction.count).toBe(1)
   expect(moved.friction.recent[0]!.ref).toBe('1')
+})
+
+// --- the idea files of a project ---
+
+test('reads an idea file with and without frontmatter', async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nideas-path: docs/ideas`,
+    '/proj/docs/ideas/moat.md':
+      '---\ntitle: Moat\nsummary: Dig it\ncreated: 2026-12-01\nstories: [042, 99]\nintake: idee-12\n---\n\n# Ignored\n\nBody',
+    '/proj/docs/ideas/plain.md':
+      '# Idea: A bridge\n\nState: open, 2026-11-20\n\nA bridge over\nthe moat.\n\nMore.',
+    '/proj/docs/ideas/ORDER.md': 'order',
+    '/proj/docs/ideas/README.md': 'readme',
+  }
+  const names = ['moat.md', 'plain.md', 'ORDER.md', 'README.md'].map(name => ({ name, isDir: false }))
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => files[p] ?? null,
+    list: async p => (p === '/proj/docs/ideas' ? [...names, { name: 'sub', isDir: true }] : (DIRS[p] ?? [])),
+  }
+  const snap = await scan(r, '/proj', 0)
+  expect(snap.ideas.map(i => i.id)).toEqual(['moat', 'plain'])
+  expect(snap.ideas[0]).toMatchObject({ title: 'Moat', summary: 'Dig it', date: '2026-12-01', intake: 'idee-12' })
+  expect(snap.ideas[0]!.stories.map(s => s.id)).toEqual(['042', '99'])
+  expect(snap.ideas[1]).toEqual({
+    id: 'plain',
+    title: 'A bridge',
+    summary: 'A bridge over the moat.',
+    date: '2026-11-20',
+    stories: [],
+    intake: null,
+  })
+  expect(snap.ideasSkipped).toEqual([])
+})
+
+test('an idea file the contract cannot name is skipped, not reported', async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nideas-path: docs/ideas`,
+    '/proj/docs/ideas/ok-1.md': '# Fine',
+    '/proj/docs/ideas/Big Idea.md': '# Not fine',
+  }
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => files[p] ?? null,
+    list: async p => (p === '/proj/docs/ideas' ? ['ok-1.md', 'Big Idea.md'].map(name => ({ name, isDir: false })) : (DIRS[p] ?? [])),
+  }
+  const snap = await scan(r, '/proj', 0)
+  expect(snap.ideas.map(i => i.id)).toEqual(['ok-1'])
+  expect(snap.ideasSkipped).toEqual(['Big Idea.md'])
+})
+
+for (const value of ['/etc', 'C:/x', '..', 'docs/../../x']) test(`an ideas-path of ${value} is treated as unset`, async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nideas-path: ${value}`,
+  }
+  const listed: string[] = []
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => files[p] ?? null,
+    list: async p => (listed.push(p), DIRS[p] ?? []),
+  }
+  const snap = await scan(r, '/proj', 0)
+  expect(snap.ideas).toEqual([])
+  expect(snap.ideasFolder).toBeNull()
+  expect(listed.some(p => p.includes('etc') || p.includes('..'))).toBe(false)
+})
+
+test('a project without ideas-path has no ideas', async () => {
+  const snap = await scan(reader, '/proj', 0)
+  expect(snap.ideas).toEqual([])
+  expect(snap.ideasSkipped).toEqual([])
 })

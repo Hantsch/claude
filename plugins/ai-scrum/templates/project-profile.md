@@ -141,6 +141,7 @@ concepts-path: docs/concepts
 systems-path: docs/systems
 asks-path: docs/asks <!-- the cards: one small file per thing that waits on you (a decision, a check, a merge); a profile without this key uses docs/asks -->
 intake-path: docs/intake <!-- the ideas that reach the project: one small file each, read by /roadmap plan; a profile without this key uses docs/intake -->
+ideas-path: none <!-- a folder of the project's own idea notes (e.g. docs/ideas), offered by /roadmap plan and read by the Scrum Control app; no default, `none` reads nothing -->
 friction-path: docs/friction.md <!-- the friction log: one line per thing that cost a finished run time, appended by the commands (see templates/friction.md); a profile without this key uses docs/friction.md -->
 prototypes-path: docs/prototypes <!-- design prototypes: one folder of static pages per prototype, named in its story's `prototypes:` line; a profile without this key uses docs/prototypes -->
 story-id-format: NNN <!-- three digits + slug, e.g. 042-npc-haggling.md -->

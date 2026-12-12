@@ -12,6 +12,10 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- An intake item's `story:` may name several stories (`612, 615`): `IntakeItem.storyIds` lists them, `story` stays the first, and the scan fills `IntakeItem.stories` with each one's title, status, sprint and `doneOn` — found as an open story, a done file or only its `done/INDEX.md` line, `042` the same as `42`, `unknown` when it is nowhere. `doneOn` is the day its sprint ended (the last dated line of that sprint's `progress.md`), read only for the sprints the stories name; `sprintDoneOn` is the pure reader.
+- The scan reads the idea files of a project (`ideas-path`, no default) into `Snapshot.ideas` — id, title, summary, date, intake id and the stories with status, sprint and `doneOn` — and names a file it cannot read in `Snapshot.ideasSkipped`. `parseIdea` is the pure reader.
+- `Snapshot.lastRelease` is the project's last release from its user-facing changelog (`changelog-path`, `CHANGELOG.md` without the key): the topmost version heading and its date, in `version-section` style only a tagged one. `parseLastRelease` is the pure reader. The band and the pane do not show either yet.
+
 ## 1.6.0 — 2026-12-11
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

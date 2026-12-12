@@ -359,32 +359,58 @@ export function NextSprintsSection({
   );
 }
 
-/** The ideas waiting in the project's intake (the court's, or typed by hand): title, where it came from, when. Shown only while one waits. */
+/** The project's intake: open ideas (title, source, date), then the taken ones with their stories, how many are done and whether they are released. */
 export function IntakeSection({ detail }: { detail: ProjectScrumDetail | null }): React.JSX.Element | null {
-  const items = detail?.intake ?? [];
-  if (items.length === 0) return null;
+  const all = detail?.intake ?? [];
+  const items = all.filter((item) => item.status === 'open');
+  const taken = all.filter((item) => item.status === 'taken');
+  if (all.length === 0) return null;
   return (
-    <Section title="Ideas waiting" aside={<span className="rp-faint tabular">{items.length}</span>}>
-      <div className="rp-table rp-intake" role="table" aria-label="Open intake items">
-        <div className="rp-tr rp-th" role="row">
-          <span role="columnheader">Idea</span>
-          <span role="columnheader">Source</span>
-          <span role="columnheader">Date</span>
-        </div>
-        {items.map((item) => (
-          <div key={item.id} className="rp-tr" role="row">
-            <span className="ellipsis" role="cell" title={item.title}>
-              {item.title}
-            </span>
-            <span className="ellipsis rp-faint" role="cell" title={item.source}>
-              {item.source === '' ? '-' : item.source}
-            </span>
-            <span className="tabular rp-faint" role="cell">
-              {item.created ?? '-'}
-            </span>
+    <Section title="Ideas" aside={<span className="rp-faint tabular">{items.length} waiting</span>}>
+      {items.length > 0 && (
+        <div className="rp-table rp-intake" role="table" aria-label="Open intake items">
+          <div className="rp-tr rp-th" role="row">
+            <span role="columnheader">Idea</span>
+            <span role="columnheader">Source</span>
+            <span role="columnheader">Date</span>
           </div>
-        ))}
-      </div>
+          {items.map((item) => (
+            <div key={item.id} className="rp-tr" role="row">
+              <span className="ellipsis" role="cell" title={item.title}>
+                {item.title}
+              </span>
+              <span className="ellipsis rp-faint" role="cell" title={item.source}>
+                {item.source === '' ? '-' : item.source}
+              </span>
+              <span className="tabular rp-faint" role="cell">
+                {item.created ?? '-'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {taken.map((item) => {
+        const done = item.stories.filter((s) => s.status === 'done').length;
+        return (
+          <div key={item.id} className="rp-idea">
+            <p className="ellipsis" title={item.title}>
+              {item.title}
+              <span className="rp-faint tabular"> - {done} of {item.stories.length} done</span>
+              {item.releasedIn !== null && <span className="rp-faint"> - released in {item.releasedIn}</span>}
+            </p>
+            <ul className="rp-sprint-list">
+              {item.stories.map((story) => (
+                <li key={story.id} className="rp-sprint rp-faint">
+                  <span className="tabular rp-id">{story.id}</span> <span title={story.title}>{story.title}</span>{' '}
+                  <Chip tone={storyTone(story.status)}>{story.status}</Chip>{' '}
+                  {story.sprint !== null && <span className="tabular">{story.sprint}</span>}{' '}
+                  {story.released && <Chip tone="ok">released</Chip>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </Section>
   );
 }

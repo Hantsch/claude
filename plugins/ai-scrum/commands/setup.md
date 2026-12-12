@@ -303,6 +303,10 @@ Cover, in this order of importance:
 6c. **`friction-path`** — not asked. It is the file where finished runs note what cost time (see
    `templates/friction.md`). A profile without the key gets `docs/friction.md` without a question,
    named in the report among the added keys. An existing value is kept.
+6d. **`ideas-path`** — not asked, and it has no default. It names a folder of the project's own
+   idea notes, which `/roadmap plan` offers as candidates. A new profile carries the template's
+   `ideas-path: none`; a profile without the key is left without it, which means the same. No
+   folder is created. An existing value is kept.
 7. **`prototypes-path`** — not asked either. It is where design prototypes live, one folder of
    static pages each, named in their story's `prototypes:` line. If the survey finds a folder
    that already holds them (`docs/prototypes`, `docs/design/prototypes`, `design/prototypes`),

@@ -30,7 +30,7 @@ import { bridgeKeys, buildReport, reportFingerprint, type BridgeSource } from '.
 import type { IntakeIdea } from '../core/scrum/parser.ts';
 import type { BridgeIdeaProblem } from '../shared/ipc.ts';
 import type { BridgeStore } from './bridgeStore.ts';
-import type { IntakeTarget, IntakeWrite } from './intake.ts';
+import type { IntakeTarget, IntakeWrite, OrderWrite } from './intake.ts';
 
 /** At least one report in this time while the bridge is on (a constant, not a setting). */
 export const BRIDGE_INTERVAL_MS = 5 * 60_000;
@@ -125,6 +125,8 @@ const realTimers: BridgeTimers = {
 /** What fetching ideas needs from outside: the one writer, and where a project is on this disk. */
 export interface IdeaIntake {
   write(target: IntakeTarget, idea: IntakeIdea): Promise<IntakeWrite>;
+  /** Rewrites the project's ORDER.md (the folder is its `ideas-path`). */
+  writeOrder?(target: IntakeTarget, ids: readonly string[]): Promise<OrderWrite>;
   /** The project root of a repository key, or null when it is not there any more. */
   locate(pathKey: string): string | null;
   /** A file was written into this project: read it again at once. */
@@ -375,6 +377,14 @@ export class BridgeReporter {
       if (generation !== this.store.generation()) return;
       const confirmed = await this.confirm(connection, idea.id, path);
       if (!confirmed) unconfirmed += 1;
+    }
+    for (const entry of list.order) {
+      const source = ticked.find((candidate) => keys.get(candidate.pathKey) === entry.project);
+      const folder = source?.snapshot.ideasFolder;
+      const projectPath = source === undefined ? null : intake.locate(source.pathKey);
+      // A project without an ideas-path has no place for the order: nothing is written.
+      if (typeof folder !== 'string' || projectPath === null || intake.writeOrder === undefined) continue;
+      await intake.writeOrder({ projectPath, folder }, entry.ids);
     }
     if (generation !== this.store.generation()) return;
     const rows: BridgeIdeaProblem[] = [...problems].map(([project, reason]) => ({ project, reason }));

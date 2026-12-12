@@ -182,24 +182,43 @@ describe('projectDetail on hand-built snapshots', () => {
     expect(detail).toMatchObject({ storiesDone: 12, sprintsDone: 4, openTopics: ['a', 'b'], phase: 'Build' });
   });
 
-  it('lists the open intake items with title, source and date, and leaves out what was taken or dropped', async () => {
-    const item = (id: string, status: 'open' | 'taken' | 'dropped') => ({
+  it('shows each taken idea with its stories, their state and sprint, and how many are done and released', async () => {
+    const st = (id: string, status: string, sprint: string | null, doneOn: string | null) => ({ id, title: `Story ${id}`, status, sprint, doneOn });
+    const item = (id: string, status: 'open' | 'taken' | 'dropped', stories: ReturnType<typeof st>[] = []) => ({
       id,
       path: `docs/intake/${id}.md`,
       title: `Idea ${id}`,
       status,
       source: 'Kingdom, the King',
       created: '2026-12-10',
-      story: status === 'taken' ? '620' : null,
+      story: null,
+      storyIds: stories.map((s) => s.id),
+      stories,
       rank: null,
       text: 'secret text of the idea',
     });
-    const snap = await withParts({ intake: [item('a', 'open'), item('b', 'taken'), item('c', 'dropped'), { ...item('d', 'open'), created: null }] });
+    const snap = await withParts({
+      lastRelease: { version: '0.22.0', date: '2026-12-09' },
+      intake: [
+        item('a', 'open'),
+        item('b', 'taken', [st('620', 'done', 'S90', '2026-12-08'), st('621', 'done', 'S91', '2026-12-09')]),
+        item('c', 'taken', [st('630', 'done', 'S92', '2026-12-10'), st('631', 'ready', null, null)]),
+        item('d', 'dropped'),
+        { ...item('e', 'open'), created: null },
+      ],
+    });
     const detail = projectDetail(snap);
-    expect(detail.intake).toEqual([
-      { id: 'a', title: 'Idea a', source: 'Kingdom, the King', created: '2026-12-10' },
-      { id: 'd', title: 'Idea d', source: 'Kingdom, the King', created: null },
+    expect(detail.intake.map((i) => [i.id, i.status, i.releasedIn])).toEqual([
+      ['a', 'open', null],
+      ['b', 'taken', '0.22.0'],
+      ['c', 'taken', null],
+      ['e', 'open', null],
     ]);
+    expect(detail.intake[2]!.stories).toEqual([
+      { id: '630', title: 'Story 630', status: 'done', sprint: 'S92', released: false },
+      { id: '631', title: 'Story 631', status: 'ready', sprint: null, released: false },
+    ]);
+    expect(detail.intake[1]!.stories.every((s) => s.released)).toBe(true);
     expect(JSON.stringify(detail.intake)).not.toContain('secret text');
     expect(summarize(snap, { now: 0, hasWorkingSession: false }).intakeOpen).toBe(2);
   });

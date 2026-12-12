@@ -221,12 +221,50 @@ export type IntakeItem = {
   status: 'open' | 'taken' | 'dropped'
   source: string
   created: string | null
-  // The story that took it; null for `story: none`.
+  // The first story that took it; null for `story: none`.
   story: string | null
+  // Every story cut from it, as typed: `story: 612, 615` gives both.
+  storyIds: string[]
+  // What became of those stories, one per id in `storyIds`; `scan` fills it, `parseIntake` leaves
+  // it empty.
+  stories: IntakeStory[]
   // The court's order, lower first; null without the optional `rank`.
   rank: number | null
   // The idea's text, the body of the file.
   text: string
+}
+
+// A story cut from an idea, found as an open story file, a file in `<requirements>/done/` or only
+// its `done/INDEX.md` line (`042` and `42` are the same story). An id found nowhere has status
+// `unknown` and its id as title.
+export type IntakeStory = {
+  // The story's own id once found, else as the intake file typed it.
+  id: string
+  title: string
+  // The open file's frontmatter status; `done` for a story in `done/`.
+  status: string
+  // An open story: the open sprint whose `## Stories` lists it. A done one: its index line's
+  // sprint slot, else the sprint whose list names it. Null when none does.
+  sprint: string | null
+  // YYYY-MM-DD: for a done story whose sprint is done, the date of that sprint's last timestamped
+  // progress line. Null without a sprint, while the sprint runs, or without a timestamp.
+  doneOn: string | null
+}
+
+// One file of the profile's `ideas-path` (no default): a project's own idea note. The frontmatter keys
+// `title`, `summary`, `created`, `stories` and `intake` win; a plain note gets them from its text.
+export type Idea = {
+  // The file name without `.md`.
+  id: string
+  title: string
+  // One line: the first paragraph that is no heading and no `State:` line.
+  summary: string
+  // YYYY-MM-DD, from `created` or the first date in the first ten lines; null without.
+  date: string | null
+  // What became of each story the idea names, resolved like an intake item's.
+  stories: IntakeStory[]
+  // The court idea id the note came from (`idee-12`); null without.
+  intake: string | null
 }
 
 // One line of the friction file (`friction-path`, default `docs/friction.md`):
@@ -403,6 +441,12 @@ export type Snapshot = {
   // README, the sign that this project's ai-scrum knows the intake.
   intakeFolder: string
   intakeKnown: boolean
+  // The `ideas-path` folder from the project root; null when the profile has none.
+  ideasFolder: string | null
+  // The idea files of `ideas-path`, by id; a project without the key has none. A file that could not
+  // be read is named (file name) in `ideasSkipped`.
+  ideas: Idea[]
+  ideasSkipped: string[]
   // The friction file's matching lines: all of them counted, the last 5 (newest first) in `recent`.
   // No file: `{ count: 0, recent: [] }`.
   friction: { count: number; recent: FrictionNote[] }
@@ -416,6 +460,10 @@ export type Snapshot = {
   releasing: Sprint | null
   release: ReleaseState | null
   record: ReleaseRecord | null
+  // The newest release the user-facing changelog names (profile `changelog-path`, `CHANGELOG.md`
+  // without the key): the topmost version heading, a tagged one in `version-section` style, and
+  // its date when the heading has one. Null for `none`, no file or no released version.
+  lastRelease: { version: string; date: string | null } | null
   readAt: number
 }
 

@@ -829,6 +829,11 @@ h3.rp-label {
   grid-template-columns: minmax(0, 1fr) minmax(0, 170px) 88px;
 }
 
+/* A taken idea: its line, then its stories as sprint-style rows. */
+.rp-idea {
+  margin-top: var(--sp-3);
+}
+
 .rp-th {
   min-height: 24px;
   border-top: 0;

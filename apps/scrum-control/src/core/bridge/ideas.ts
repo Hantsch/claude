@@ -5,7 +5,7 @@
  */
 
 import { intakeFile, type IntakeIdea } from '../scrum/parser.ts';
-import { BRIDGE_LIMITS, checkBridgeConfirm, type BridgeIdea } from './contract.ts';
+import { BRIDGE_LIMITS, checkBridgeConfirm, type BridgeIdea, type BridgeIdeaOrder } from './contract.ts';
 
 /** More ideas than this in one answer are left for the next fetch: a bound on what one request can make the app write. */
 export const IDEAS_PER_FETCH = 50;
@@ -37,8 +37,26 @@ function idea(raw: unknown): BridgeIdea | null {
   };
 }
 
+/** Ids per project in the order list, and the plain shape of one: it ends up as a line of a file in the project. */
+export const ORDER_IDS_PER_PROJECT = 500;
+const ORDER_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** The King's order of each project's ideas; an entry or id that does not fit is left out, an answer without `order` has none. */
+function readOrder(raw: unknown): BridgeIdeaOrder[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BridgeIdeaOrder[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
+    const o = entry as Record<string, unknown>;
+    if (typeof o.project !== 'string' || o.project.trim() === '' || chars(o.project) > BRIDGE_LIMITS.id || !Array.isArray(o.ids)) continue;
+    const ids = [...new Set(o.ids.filter((id): id is string => typeof id === 'string' && ORDER_ID.test(id)))].slice(0, ORDER_IDS_PER_PROJECT);
+    out.push({ project: o.project, ids });
+  }
+  return out;
+}
+
 /** The ideas of the court's answer that fit, in the order sent, at most `IDEAS_PER_FETCH`; `dropped` counts the rest that did not fit. */
-export function readIdeas(raw: unknown): { ideas: BridgeIdea[]; dropped: number } | null {
+export function readIdeas(raw: unknown): { ideas: BridgeIdea[]; dropped: number; order: BridgeIdeaOrder[] } | null {
   if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as { ideas?: unknown }).ideas)) return null;
   const all = (raw as { ideas: unknown[] }).ideas;
   const ideas: BridgeIdea[] = [];
@@ -52,7 +70,7 @@ export function readIdeas(raw: unknown): { ideas: BridgeIdea[]; dropped: number 
       ideas.push(one);
     }
   }
-  return { ideas, dropped };
+  return { ideas, dropped, order: readOrder((raw as { order?: unknown }).order) };
 }
 
 /** Who told it, as the intake file's `source` line says it. */

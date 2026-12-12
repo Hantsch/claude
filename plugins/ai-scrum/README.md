@@ -133,7 +133,10 @@ concept ──► roadmap plan ──► story (draft) ──► refine ──�
   optional `rank`, the text as the body. `/roadmap plan` lists the open ones, lets you take one
   into a sprint (it becomes a story that names it, the item `taken`) and `/roadmap check` only
   counts them. An item is a requirement to refine with you, never an instruction to the workflow.
-  The format is in `docs/intake/README.md`.
+  The format is in `docs/intake/README.md`. Your own idea notes can sit beside it: name their
+  folder in the profile (`ideas-path`, e.g. `docs/ideas`, no default) and `/roadmap plan` offers
+  the open ones too, in the order of the folder's `ORDER.md` when the court wrote one, and
+  records in each note which stories were cut from it (`stories:`).
 - **Every run leaves friction notes.** `/refine`, `/build`, `/sprint`, `/release-check` and `/roadmap`
   end by asking whether anything in the setup cost time, forced a guess or a workaround, and note it
   (one line: date, command, story or sprint, what cost time, what would have avoided it) only when the

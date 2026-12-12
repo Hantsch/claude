@@ -124,6 +124,14 @@ you open a pane, press Refresh or save a setting:
   frontmatter, the title and the sections Context, Task, Evidence and Answer, the title of its
   story (from `<requirements>/done/` when the story is done), and the listing of `done/` for the
   count of closed cards. They are read, not shown (see "Known gaps");
+- the idea files of a project, in the profile's `ideas-path` (no default: without the key there are
+  none; `none` is the same): every `.md` file of that folder but `ORDER.md` and `README.md`, no
+  subfolders, as `Snapshot.ideas` (by id). `id` is the file name without `.md`. The frontmatter keys
+  `title`, `summary`, `created`, `stories` (a list of story ids) and `intake` (a court idea id, e.g.
+  `idee-12`) are optional; without them the title is the first `# ` heading (a leading `Idea:`
+  removed), the summary the first paragraph that is no heading and no `State:` line (one line), the
+  date the first `YYYY-MM-DD` in the first ten lines. `stories` resolve like an intake item's. A file
+  that cannot be read is named in `Snapshot.ideasSkipped`. `parseIdea` is the pure reader.
 - the intake of ideas that reach the project (ai-scrum after 4.17), in the profile's
   `intake-path` (`docs/intake` without the key): of each `.md` file but the README the frontmatter
   (`id`, `title`, `status` `open`/`taken`/`dropped`, `source`, `created`, `story`, the optional
@@ -132,7 +140,22 @@ you open a pane, press Refresh or save a setting:
   Also exported: `intakeFile(idea)`, the pure name and text of an idea's intake file for a bridge
   (an optional `rank` becomes the `rank:` line). `Snapshot.intakeFolder` is the folder from the project
   root and `Snapshot.intakeKnown` is true when it holds the README that `/ai-scrum:setup` writes.
-  Read, not shown;
+  `story` may be a comma list (`612, 615`): `story` is the first id, `storyIds` all of them, and
+  `stories` what became of each (`042` and `42` are one story): an open story file (its status, and
+  the open sprint whose `## Stories` lists it), else a file in `<requirements>/done/` (status
+  `done`), else only its `done/INDEX.md` line; an id found nowhere is `unknown`. A done story's
+  sprint is its index line's slot, else the sprint whose list names it (done sprint lists are read
+  newest first, only until one does). Its `doneOn` is the date of the last
+  `- YYYY-MM-DD HH:MM …` line of that sprint's `progress.md` once the sprint is done (in
+  `<sprints>/done/`, or `status: done` in the open folder) — `sprintDoneOn(text)` is the pure
+  reader — and null without a sprint or while it runs; only the progress of the sprints the
+  stories name is read. Read, not shown;
+- the user-facing changelog, the profile's `changelog-path` (`CHANGELOG.md` without the key, none
+  for `none`), for `Snapshot.lastRelease` `{ version, date }`: the topmost `#`–`###` heading with a
+  version (`0.22.0`, `[1.2.0]`, `v4.18.0`; `Unreleased` skipped) and its ISO date, null when it has
+  none. With `changelog-style: version-section` only a heading whose version is a tag (`v1.2.0` or
+  `1.2.0`, from `.git/refs/tags` and `.git/packed-refs`) counts, since the open block is a version
+  heading too. `parseLastRelease(text, style, tags)` is the pure reader. Read, not shown;
 - the friction notes of finished runs (ai-scrum after 4.17), in the profile's `friction-path`
   (`docs/friction.md` without the key): each line `- YYYY-MM-DD · /<command> · <story, sprint or -> ·
   <cost> → <avoidance>[ · cause: project|tech-rules|workflow]` is one note, every other line (the head)

@@ -10,7 +10,9 @@ import type {
   FootprintItem,
   FootprintKind,
   FrictionNote,
+  Idea,
   IntakeItem,
+  IntakeStory,
   Launch,
   Milestone,
   Prototype,
@@ -51,6 +53,9 @@ const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})-solution-review\.md$/
 // The cards ai-scrum writes into `asks-path`, `A007-export-format.md`; its README is none.
 const CARD_FILE = /^A\d+.*\.md$/
 // The intake items ai-scrum keeps in `intake-path`, one file per idea, `idea-7f3a.md`; its README is none.
+// An idea file: any `.md` but the index and the README; subfolders are never read.
+const IDEA_ID = /^[a-z0-9][a-z0-9-]*$/
+const IDEA_FILE = /^(?!(?:readme|order)\.md$).+\.md$/i
 const INTAKE_FILE = /^(?!readme\.md$)[a-z0-9][a-z0-9-]*\.md$/i
 const LIST_ITEM = /^(?:\d+[.)]|[-*])\s+/
 const EXPECT = /^Expect:\s*/i
@@ -727,8 +732,9 @@ export function parseStageProfile(profile: string) {
 // The stories `<requirements>/done/INDEX.md` lists, one `- NNN — title · sprint · result` each.
 export const indexCount = (text: string | null) => (text ?? '').match(/^- \d+/gm)?.length ?? 0
 
-// The repository's local branches, from the ref folders and packed-refs.
-async function localBranches(r: Reader, root: string): Promise<string[]> {
+// The repository's local branches or tags, from the ref folders and packed-refs (a packed tag's
+// peeled `^<sha>` line names no ref).
+async function localRefs(r: Reader, root: string, kind: 'heads' | 'tags'): Promise<string[]> {
   const out = new Set<string>()
   const walk = async (dir: string, prefix: string, depth: number) => {
     for (const entry of await r.list(dir)) {
@@ -736,11 +742,57 @@ async function localBranches(r: Reader, root: string): Promise<string[]> {
       else if (depth < 3) await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`, depth + 1)
     }
   }
-  await walk(`${root}/.git/refs/heads`, '', 0)
-  for (const m of ((await r.read(`${root}/.git/packed-refs`)) ?? '').matchAll(/^[0-9a-f]+ refs\/heads\/(\S+?)\r?$/gm)) {
+  await walk(`${root}/.git/refs/${kind}`, '', 0)
+  const packed = new RegExp(`^[0-9a-f]+ refs/${kind}/(\\S+?)\\r?$`, 'gm')
+  for (const m of ((await r.read(`${root}/.git/packed-refs`)) ?? '').matchAll(packed)) {
     if (m[1] !== undefined) out.add(m[1])
   }
   return [...out].sort()
+}
+
+const localBranches = (r: Reader, root: string) => localRefs(r, root, 'heads')
+
+// The day a sprint ended: the date of the last timestamped trail line of its progress.md,
+// `- 2026-12-10 14:02 · …`. A trail of clock-only lines (`- 09:52:01 · …`) has none.
+export function sprintDoneOn(progressText: string): string | null {
+  let day: string | null = null
+  for (const l of lines(progressText)) {
+    const m = /^\s*-\s+(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}/.exec(l)
+    if (m?.[1] !== undefined) day = m[1]
+  }
+  return day
+}
+
+// A version in a changelog heading: `0.22.0`, `[1.2.0]`, `v4.18.0`; not part of a longer word.
+const HEADING_VERSION = /(?<![\w.])\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\]?/
+
+// The newest release a changelog names: the topmost `#`–`###` heading with a version, the
+// open `Unreleased` block skipped. In `version-section` style the open block is itself a version
+// heading, so only one whose version is a tag (`v1.2.0` or `1.2.0`) is released. The date is the
+// heading's own ISO date; a heading without one gives a null date, never an older release's.
+export function parseLastRelease(
+  changelogText: string,
+  style: string | null,
+  tags: string[],
+): { version: string; date: string | null } | null {
+  let fenced = false
+  for (const l of lines(changelogText)) {
+    if (l.trim().startsWith('```')) fenced = !fenced
+    const heading = fenced ? null : /^#{1,3}\s+(.*)$/.exec(l)?.[1]
+    if (heading === undefined || heading === null || /unreleased/i.test(heading)) continue
+    const version = HEADING_VERSION.exec(heading)?.[1]
+    if (version === undefined) continue
+    if (style === 'version-section' && !tags.includes(version) && !tags.includes(`v${version}`)) continue
+    return { version, date: /\b(\d{4}-\d{2}-\d{2})\b/.exec(heading)?.[1] ?? null }
+  }
+  return null
+}
+
+// `S7` and `S07` name the same sprint: an index line's slot is typed by an agent.
+const sameSprint = (a: string, b: string) => {
+  const na = /^S(\d+)$/i.exec(a.trim())?.[1]
+  const nb = /^S(\d+)$/i.exec(b.trim())?.[1]
+  return na !== undefined && nb !== undefined ? Number(na) === Number(nb) : a === b
 }
 
 // Where the project keeps ai-scrum's files, from its profile; the defaults without a key.
@@ -763,6 +815,13 @@ export async function scrumPaths(r: Reader, root: string) {
     intake: value('intake-path', 'docs/intake'),
     // The friction notes the AI Scrum runs append (one file, not a folder); without the key `docs/friction.md`.
     friction: value('friction-path', 'docs/friction.md'),
+    // The idea files of a project; no default, a project without the key has none (`none` is the same).
+    ideas: ((): string | null => {
+      const v = profileValue(profile, 'ideas-path')
+      // Absolute or climbing out of the project: treated as unset, so the scan never reads outside it.
+      if (v !== null && (/^([/\\]|[A-Za-z]:)/.test(v) || v.split(/[/\\]/).includes('..'))) return null
+      return v === null || v === '' || v === 'none' ? null : `${root}/${v.replace(/\/+$/, '')}`
+    })(),
   }
 }
 
@@ -848,6 +907,11 @@ export function parseIntake(path: string, text: string): IntakeItem | string {
   const end = all.findIndex((l, i) => i > 0 && l.trim() === '---')
   if (end < 0) return `${path}: the frontmatter is never closed`
   const rank = fm['rank'] === undefined || !/^\d+(\.\d+)?$/.test(fm['rank']) ? null : Number(fm['rank'])
+  // An idea may be cut into several stories, `story: 612, 615`; `none` is no story.
+  const storyIds = (fm['story'] ?? '')
+    .replace(/[[\]]/g, '')
+    .split(/[\s,]+/)
+    .filter(id => id !== '' && id !== 'none')
   return {
     id: fm['id'],
     path,
@@ -855,9 +919,49 @@ export function parseIntake(path: string, text: string): IntakeItem | string {
     status,
     source: fm['source'] ?? '',
     created: fm['created'] || null,
-    story: !fm['story'] || fm['story'] === 'none' ? null : fm['story'],
+    story: storyIds[0] ?? null,
+    storyIds,
+    stories: [],
     rank,
     text: all.slice(end + 1).join('\n').trim(),
+  }
+}
+
+// One idea file as a pure function. Frontmatter keys win; a file without them (a plain note with a
+// `# Idea: ...` heading and a `State:` line) gets title, summary and date from its text.
+export function parseIdea(name: string, text: string): Omit<Idea, 'stories'> & { storyIds: string[] } {
+  const fm = frontmatter(text)
+  const all = lines(text)
+  const closed = all[0]?.trim() === '---' ? all.findIndex((l, i) => i > 0 && l.trim() === '---') : -1
+  const body = closed < 0 ? all : all.slice(closed + 1)
+  const heading = body.find(l => /^#\s/.test(l))?.replace(/^#\s+/, '').replace(/^Idea:\s*/i, '').trim()
+  const firstParagraph = (): string => {
+    const para: string[] = []
+    for (const l of body) {
+      const t = l.trim()
+      if (t === '') {
+        if (para.length > 0) break
+        continue
+      }
+      if (/^#/.test(t) || /^State:/i.test(t)) {
+        if (para.length > 0) break
+        continue
+      }
+      para.push(t)
+    }
+    return para.join(' ').replace(/\s+/g, ' ')
+  }
+  const id = name.replace(/\.md$/i, '')
+  return {
+    id,
+    title: fm['title'] || heading || id,
+    summary: fm['summary'] || firstParagraph(),
+    date: fm['created'] || /\b\d{4}-\d{2}-\d{2}\b/.exec(all.slice(0, 10).join('\n'))?.[0] || null,
+    storyIds: (fm['stories'] ?? '')
+      .replace(/[[\]]/g, '')
+      .split(/[\s,]+/)
+      .filter(x => x !== '' && x !== 'none'),
+    intake: fm['intake'] || null,
   }
 }
 
@@ -884,7 +988,8 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     sprints.push(parseSprint(dir.name, text, lastLine(progress), progress, trailAt))
   }
   sprints.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
-  const doneSprints = (await r.list(`${paths.sprints}/done`)).filter(d => d.isDir).length
+  const doneSprintDirs = (await r.list(`${paths.sprints}/done`)).filter(d => d.isDir)
+  const doneSprints = doneSprintDirs.length
 
   const stories: Story[] = []
   const storyFiles = await r.list(paths.requirements)
@@ -965,8 +1070,103 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     card.storyTitle = storyTitles.get(id) ?? null
   }
 
+  // What became of each idea's stories. A story lives in one of three places: an open file, a
+  // file in `done/`, or only its `done/INDEX.md` line once the file was cleaned up; a file in
+  // `done/` is done whatever its frontmatter still says.
+  const idOf = (name: string) => /^\d+/.exec(name)?.[0] ?? ''
+  // Newest first: a story carried over is named by the later sprint too.
+  const openSprintsNewest = [...sprints].reverse()
+  const doneSprintsNewest = doneSprintDirs
+    .filter(d => /^S\d+$/.test(d.name))
+    .map(d => d.name)
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+  const doneSprintLists = new Map<string, SprintStory[]>()
+  // A done story without a sprint slot: the sprint whose list names it, the open folder's first,
+  // then the done ones newest first, read only until one names it.
+  const sprintNaming = async (id: string): Promise<string | null> => {
+    const open = openSprintsNewest.find(sp => sp.stories.some(st => sameStory(st.id, id)))
+    if (open !== undefined) return open.id
+    for (const name of doneSprintsNewest) {
+      let list = doneSprintLists.get(name)
+      if (list === undefined) {
+        const text = await r.read(`${paths.sprints}/done/${name}/sprint.md`)
+        list = text === null ? [] : parseSprint(name, text, null).stories
+        doneSprintLists.set(name, list)
+      }
+      if (list.some(st => sameStory(st.id, id))) return name
+    }
+    return null
+  }
+  // The day a done sprint ended; null for a running sprint or one in neither folder.
+  const doneOnBySprint = new Map<string, string | null>()
+  const sprintDoneDay = async (sprint: string): Promise<string | null> => {
+    const open = sprints.find(sp => sameSprint(sp.id, sprint))
+    const done = doneSprintsNewest.find(name => sameSprint(name, sprint))
+    const folder = open !== undefined ? `${paths.sprints}/${open.id}` : done !== undefined ? `${paths.sprints}/done/${done}` : null
+    if (folder === null || (open !== undefined && open.status !== 'done')) return null
+    if (!doneOnBySprint.has(folder)) doneOnBySprint.set(folder, sprintDoneOn((await r.read(`${folder}/progress.md`)) ?? ''))
+    return doneOnBySprint.get(folder) ?? null
+  }
+  const intakeStory = async (id: string): Promise<IntakeStory> => {
+    const withDay = async (found: Omit<IntakeStory, 'doneOn'>): Promise<IntakeStory> => ({
+      ...found,
+      doneOn: found.status === 'done' && found.sprint !== null ? await sprintDoneDay(found.sprint) : null,
+    })
+    const open = stories.find(s => sameStory(s.id, id))
+    if (open !== undefined) {
+      const sprint = openSprintsNewest.find(sp => sp.stories.some(st => sameStory(st.id, id)))?.id ?? null
+      return withDay({ id: open.id, title: open.title, status: open.status, sprint })
+    }
+    const file = doneStoryFiles.find(f => sameStory(idOf(f.name), id))
+    // A story done twice has two index lines; the later one is its last finish.
+    const line = doneLines.filter(l => sameStory(l.id, id)).pop()
+    if (file === undefined && line === undefined) return { id, title: id, status: 'unknown', sprint: null, doneOn: null }
+    const text = file === undefined ? null : await r.read(`${paths.requirements}/done/${file.name}`)
+    const filed = file === undefined || text === null ? null : parseStory(file.name, text)
+    return withDay({
+      id: filed?.id ?? line?.id ?? id,
+      title: filed?.title ?? line?.title ?? id,
+      status: 'done',
+      sprint: line?.sprint ?? (await sprintNaming(id)),
+    })
+  }
+  for (const item of intake) {
+    for (const id of item.storyIds) item.stories.push(await intakeStory(id))
+  }
+
+  // The idea files: same story lookup as an intake item's; one that cannot be read is named, not lost.
+  const ideas: Idea[] = []
+  const ideasSkipped: string[] = []
+  if (paths.ideas !== null) {
+    for (const file of (await r.list(paths.ideas)).filter(f => !f.isDir && IDEA_FILE.test(f.name))) {
+      // The bridge contract takes lower-case ids only; a file named otherwise is named, not reported as an idea.
+      const text = IDEA_ID.test(file.name.replace(/\.md$/i, '')) ? await r.read(`${paths.ideas}/${file.name}`) : null
+      if (text === null) {
+        ideasSkipped.push(file.name)
+        continue
+      }
+      const { storyIds, ...idea } = parseIdea(file.name, text)
+      const found: IntakeStory[] = []
+      for (const id of storyIds) found.push(await intakeStory(id))
+      ideas.push({ ...idea, stories: found })
+    }
+    ideas.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+  }
+
   const profile = await r.read(`${root}/.claude/ai-scrum.md`)
   const branching = profile === null ? null : parseBranching(profile, await localBranches(r, root))
+  // The project's last release, from its user-facing changelog; `none` keeps none.
+  const changelogPath = profileValue(profile ?? '', 'changelog-path') || 'CHANGELOG.md'
+  const changelogStyle = profileValue(profile ?? '', 'changelog-style')
+  const changelogText = changelogPath === 'none' ? null : await r.read(`${root}/${changelogPath.replace(/^\.?\/+/, '')}`)
+  const lastRelease =
+    changelogText === null
+      ? null
+      : parseLastRelease(
+          changelogText,
+          changelogStyle,
+          changelogStyle === 'version-section' ? await localRefs(r, root, 'tags') : [],
+        )
 
   // Phase 4 runs after the review commit has moved the sprint to done/ and set it done, so
   // its state is in `.git/ai-scrum/`, not in the sprint's progress.md.
@@ -1045,6 +1245,9 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     intakeSkipped,
     intakeFolder,
     intakeKnown,
+    ideasFolder: paths.ideas === null ? null : paths.ideas.slice(root.length + 1),
+    ideas,
+    ideasSkipped,
     friction,
     techDebt: {
       count: (roadmap?.debtItems ?? 0) + debtStories.length,
@@ -1064,6 +1267,7 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     releasing,
     release,
     record,
+    lastRelease,
     readAt: now,
   }
 }

@@ -291,12 +291,17 @@ there (see below).
 in its intake folder (`docs/intake` unless the profile says otherwise), written at the next report
 or when you press **Fetch ideas now** in Settings → Court bridge. Scrum Control only ever creates
 that file: it never changes or removes one and never commits it; the project's next ai-scrum run
-does. A project whose ai-scrum does not know the intake yet (run `/ai-scrum:setup` there) gets no
-file, and Settings names it. The project page lists the ideas waiting, and the tile counts them.
+does. For a project whose profile names an `ideas-path`, it also writes the King's order of the
+ideas into `ORDER.md` in that folder (that one file, rewritten whole, only where the folder exists). A project whose ai-scrum does not know the intake yet (run `/ai-scrum:setup` there) gets no
+file, and Settings names it. The project page lists the ideas waiting, and the tile counts them; each idea you took shows its
+stories and "n of m done".
 
 Per ticked project the report holds its name, stage, milestone, sprints, story titles and
 statuses, cards, tech debt and the release verdict; never a path, code, story text or session
-data. It is sent when the report changed and at least every 5 minutes while the app runs; a
+data. For each idea the court released it also names the stories that came of it (id and title only)
+and the date of the last release. A project with an `ideas-path` also reports its idea files: id,
+title, date, stories and a summary (the first paragraph, at most 300 characters), never the rest
+of the file. It is sent when the report changed and at least every 5 minutes while the app runs; a
 failure shows its reason in Settings and is retried after a growing pause (30 seconds up to 15
 minutes). For an `https` address the kingdom's own certificate authority must be installed in
 this computer's certificate store (Windows: import the CA certificate into "Trusted Root

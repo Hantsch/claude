@@ -11,6 +11,16 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Ideas show their stories.** A taken idea on a project's page lists the stories that came of it
+  and "n of m done"; the report to the court carries those story ids and titles (no story text)
+  and the date of the last release, so the court can tell which ideas have shipped.
+- **The court's order of the ideas, as a file.** For a ticked project whose profile names an
+  `ideas-path`, the app writes the King's order of its ideas into `ORDER.md` in that folder: that one
+  file, rewritten whole, only where the folder already exists. It is the third thing the app writes
+  into a project; `/roadmap plan` reads it.
+- **The report names the project's idea files.** With an `ideas-path`, the report to the court also
+  carries each idea file's id, title, date, stories and a summary (its first paragraph, at most 300
+  characters) - never the rest of the file or its path. A project without the key sends none.
 - **The kingdom in Projects.** While the court bridge is switched on, a project that is ticked for
   it carries a `kingdom` chip on its tile (`kingdom - sensitive` when marked so). On a project's
   page the chip says when the last report arrived (`kingdom - 2m ago`, or `waiting`, `failing`,

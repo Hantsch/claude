@@ -261,6 +261,21 @@ export interface IntakeView {
   source: string;
   /** The date the file gives, null without one. */
   created: string | null;
+  /** `open` while it waits; `taken` once stories came of it. Dropped ideas never appear. */
+  status: 'open' | 'taken';
+  /** The stories of a taken idea; empty for an open one. */
+  stories: IntakeStoryView[];
+  /** The last release's version once the idea has stories and every one of them is released, else null. */
+  releasedIn: string | null;
+}
+
+/** One story of a taken idea. */
+export interface IntakeStoryView {
+  id: string;
+  title: string;
+  status: string;
+  sprint: string | null;
+  released: boolean;
 }
 
 /** What the project page shows of a project's ai-scrum state. */
@@ -276,7 +291,7 @@ export interface ProjectScrumDetail {
   stories: StoryView[];
   storiesDone: number;
   openTopics: string[];
-  /** The open intake items, in the court's order (the parser's). */
+  /** The open and taken intake items, in the court's order (the parser's). */
   intake: IntakeView[];
 }
 

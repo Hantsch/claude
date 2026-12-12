@@ -153,8 +153,9 @@ folders.
   (§11) - is added to scan.ts as a pure function with a test in the mod's suite, never built a
   second time in the app; the mod's own tests (`claude plugin test plugins/scrum-cockpit`) must
   still pass.
-- **Read-only, but for two writes.** The scan reads. The app writes two things into a project: the
-  answer of a card (§11), and a new intake file for an idea the owner released at the court (§15).
+- **Read-only, but for three writes.** The scan reads. The app writes three things into a project: the
+  answer of a card (§11), a new intake file for an idea the owner released at the court (§15), and the
+  court's order of the project's ideas into the one file `ORDER.md` of its `ideas-path` folder (§15).
   The scan also reads the intake folder (`Snapshot.intake`, `intakeFolder`, `intakeKnown`).
 - **Refresh.** On start; on a debounced (500 ms) change under the project's `.claude/` profile,
   sprints path or cards folder (Windows-side projects; WSL-only paths are polled); every 15 s while that
@@ -705,7 +706,7 @@ much that frees. Only then does a button remove it.
   the release check names stories it could not read.
 
 This is the only thing the app removes from a project. Besides it the app writes a card's answer
-(§11) and a new intake file (§15). `test/unit/boundaries.test.ts` pins each to its one file.
+(§11), a new intake file (§15) and the court's `ORDER.md` (§15). `test/unit/boundaries.test.ts` pins each to its one file.
 
 ## 15. The bridge to the court
 
@@ -725,8 +726,8 @@ none of it while the bridge is off. Ticks, marks and the address live in the app
 repository's list (the development folders), so a project outside them cannot be reported.
 
 **What is sent, and what never is.** A report is JSON of the contract version the Kingdom's
-`packages/shared/src/bridge/bridge.ts` defines (`core/bridge/contract.ts` is a copy; the Kingdom is
-the source of truth, and `test/fixtures/bridge/` holds copies of its example payloads). Per ticked
+`packages/shared/src/bridge/bridge.ts` defines (`core/bridge/contract.ts` exists twice byte for byte; the Kingdom is
+the source of truth, both tests pin its sha256, and `test/fixtures/bridge/` holds copies of its example payloads). Per ticked
 project: a key (the folder name as a slug, with a short hash of the path only where two folders
 share a name), the folder name, the sensitive mark, stage, current milestone, the sprints (id,
 title, status, stories done and total), the open stories (id, title, status), the cards (id,
@@ -735,7 +736,12 @@ read the project. Never: a path of the PC, code, a story's text (requirement, cr
 text, a session or its transcript, a branch, a user name. The optional `intake` list (id, status and story of each item
 in the project's intake folder, the fates `taken` and `dropped` first) is sent for a project whose
 ai-scrum knows the intake (its folder holds the README that `/ai-scrum:setup` writes), and left out
-for one that does not. `core/bridge/report.ts` builds the
+for one that does not. Contract version 2 adds, per intake item, `stories` (id, title, status, sprint,
+`doneOn`; up to 20 per idea, the not-done first) and, per project, `lastRelease` (version, date); still
+no code, no path and no story text beyond id and title. The court accepts versions 1 and 2. A story
+counts as released when its sprint was done on or before the last release date, judged by the
+contract's `isStoryReleased`; no release script is changed. The project page shows each taken idea
+with its stories and "n of m done". `core/bridge/report.ts` builds the
 report as a pure function from the parser's `Snapshot`, picking each field by name, and a test
 compares its output with the Kingdom's example payload and its keys with the allowed list.
 
@@ -780,6 +786,13 @@ nothing is written twice. Each idea is checked field by field before anything is
 is an uncommitted change in the project until its next workflow run commits it (the intake is no
 foreign change to that run); the app shows no label for it. The project page lists the open intake
 items (title, source, date) and the project's tile carries their count.
+
+**The order of the ideas.** The court's answer also carries `order`: the King's order of each project's open
+ideas (a court idea by its `idee-N` id, an idea file by its bare slug). After the ideas are written,
+`main/intake.ts` `writeOrder` rewrites only `<ideas-path>/ORDER.md` of each ticked project in it: a header that
+says it is the court's, then the ids as a numbered list (`1. <id>`). The folder must exist (never made), a link
+or folder named `ORDER.md` is left alone, and a project without an `ideas-path` (`Snapshot.ideasFolder`, null)
+gets nothing. `/roadmap plan` reads the file; ideas it does not name come after, by date.
 
 **One module.** Only `main/bridge.ts` talks to the court; `test/unit/boundaries.test.ts` pins its
 single request, the three URLs it builds, that only `main/intake.ts` writes an idea (and only after

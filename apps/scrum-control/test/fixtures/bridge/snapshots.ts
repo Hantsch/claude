@@ -1,6 +1,6 @@
 /**
  * Snapshots of fixture projects that the bridge's report is built from. They reproduce the
- * Kingdom's example payload `report.json` (copied beside this file).
+ * Kingdom's version-2 example payload `report-v2.json` (copied beside this file).
  * Fields the report must never carry are filled with marker text, so a leak shows up in a test.
  */
 
@@ -35,6 +35,7 @@ export function fixtureSnapshot(overrides: Record<string, unknown>): Snapshot {
     releaseProfile: null,
     releasing: null,
     release: null,
+    lastRelease: null,
     record: null,
     readAt: Date.parse('2026-12-10T08:30:00.000Z'),
     ...overrides,
@@ -69,7 +70,7 @@ const card = (id: string, kind: string, title: string, holds: string | null) => 
   context: [SECRET_TEXT],
 });
 
-/** The first project of `report.json`. */
+/** The first project of `report-v2.json`. */
 export const kingdomSnapshot = (): Snapshot =>
   fixtureSnapshot({
     stage: { name: 'stable', isDefault: false, signals: [SECRET_TEXT], advice: [] },
@@ -78,28 +79,72 @@ export const kingdomSnapshot = (): Snapshot =>
       {
         id: 'S88',
         title: 'The bridge',
-        status: 'in-progress',
+        status: 'done',
         milestone: 'M32 Court',
         stories: [
           { id: '613', title: 'a', isDone: true },
-          { id: '614', title: 'b', isDone: false },
-          { id: '615', title: 'c', isDone: false },
-          { id: '616', title: 'd', isDone: false },
-          { id: '617', title: 'e', isDone: false },
+          { id: '614', title: 'b', isDone: true },
+          { id: '615', title: 'c', isDone: true },
+          { id: '616', title: 'd', isDone: true },
+          { id: '617', title: 'e', isDone: true },
         ],
         lastTrail: SECRET_TEXT,
         flow,
         trailAt: 1,
       },
     ],
-    stories: [
-      story('614', 'ai-scrum keeps the ideas that reach a project', 'ready'),
-      story('615', 'Scrum Control reports the chosen projects to the court', 'draft'),
+    stories: [story('620', 'The order of the projects', 'done')],
+    cards: [],
+    intakeKnown: true,
+    ideasFolder: 'docs/ideas',
+    intake: [
+      {
+        id: 'idee-2',
+        path: 'docs/intake/idee-2.md',
+        title: SECRET_TEXT,
+        status: 'story',
+        source: SECRET_TEXT,
+        created: null,
+        story: '620',
+        storyIds: ['620', '641'],
+        stories: [
+          { id: '620', title: 'The order of the projects', status: 'done', sprint: 'S88', doneOn: '2026-12-09' },
+          { id: '641', title: 'A follow-up', status: 'draft', sprint: null, doneOn: null },
+        ],
+        rank: null,
+        text: SECRET_TEXT,
+      },
     ],
-    cards: [card('A012', 'decide', 'Which gate for the merge?', 'the merge'), card('A013', 'look', 'Look at the new window', null)],
     techDebt: { ...emptyTechDebt, count: 3 },
     release: { kind: 'yes', verdict: `releasable: yes · ${SECRET_TEXT}`, step: 'release-check', isRunning: false },
+    lastRelease: { version: '0.22.0', date: '2026-12-10' },
   });
 
-/** The second project of `report.json`: a prototype with nothing yet. */
+/** The second project of `report-v2.json`: a prototype with nothing yet. */
 export const notesSnapshot = (): Snapshot => fixtureSnapshot({ readAt: Date.parse('2026-12-10T08:30:02.000Z') });
+
+/** The Kingdom project plus cards (the v2 example carries none), to cover the card mapping. */
+export const kingdomSnapshotWithCards = (): Snapshot =>
+  ({
+    ...kingdomSnapshot(),
+    cards: [card('A012', 'decide', 'Which gate for the merge?', 'the merge'), card('A013', 'look', 'Look at the new window', null), card('A014', 'do', 'Rotate the key', null), card('A015', 'weird', 'Unknown kind', null)],
+  }) as unknown as Snapshot;
+
+/** The first project of `report-with-ideas.json`: the Kingdom plus idea files; the scanner's extra fields carry markers. */
+export const kingdomSnapshotWithIdeas = (): Snapshot =>
+  ({
+    ...kingdomSnapshot(),
+    ideas: [
+      {
+        id: 'idea-book',
+        title: 'The idea book',
+        summary: 'Ideas a project already holds appear in the idea book.',
+        date: '2026-12-08',
+        stories: [{ id: '620', title: 'The order of the projects', status: 'done', sprint: 'S88', doneOn: '2026-12-09' }],
+        intake: 'idee-2',
+        path: SECRET_PATH,
+        body: SECRET_TEXT,
+      },
+      { id: 'loose-thought', title: 'A loose thought', summary: 'Not taken by any story yet.', date: null, stories: [], intake: null },
+    ],
+  }) as unknown as Snapshot;

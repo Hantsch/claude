@@ -5,7 +5,8 @@
 
 import { currentMilestone, isDone, isRunning } from '../scrum/parser.ts';
 import type { Snapshot } from '../scrum/parser.ts';
-import type { ProjectScrumDetail, SprintState, SprintView } from './types.ts';
+import { isStoryReleased } from '../bridge/contract.ts';
+import type { IntakeView, ProjectScrumDetail, SprintState, SprintView } from './types.ts';
 
 function sprintState(status: string): SprintState {
   if (isRunning(status)) return 'running';
@@ -72,7 +73,27 @@ export function projectDetail(snapshot: Snapshot): ProjectScrumDetail {
     storiesDone: snapshot.doneStories,
     openTopics: [...snapshot.openTopics],
     intake: snapshot.intake
-      .filter((item) => item.status === 'open')
-      .map((item) => ({ id: item.id, title: item.title, source: item.source, created: item.created })),
+      .flatMap((item): IntakeView[] => {
+        if (item.status === 'dropped') return [];
+        const stories = item.stories.map((s) => ({
+          id: s.id,
+          title: s.title,
+          status: s.status,
+          sprint: s.sprint,
+          released: isStoryReleased(s, snapshot.lastRelease),
+        }));
+        const allReleased = stories.length > 0 && stories.every((s) => s.released);
+        return [
+          {
+            id: item.id,
+            title: item.title,
+            source: item.source,
+            created: item.created,
+            status: item.status,
+            stories,
+            releasedIn: allReleased ? (snapshot.lastRelease?.version ?? null) : null,
+          },
+        ];
+      }),
   };
 }

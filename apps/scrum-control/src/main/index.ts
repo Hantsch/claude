@@ -26,7 +26,7 @@ import { loadActivityCache, saveActivityCache } from './activityStore.ts';
 import { applyAutostart, healAutostartPath, startedAtLogin } from './autostart.ts';
 import { BridgeReporter } from './bridge.ts';
 import { BridgeStore, type KeyProtection } from './bridgeStore.ts';
-import { writeIntakeIdea } from './intake.ts';
+import { writeIntakeIdea, writeOrder } from './intake.ts';
 import { FavouritesStore } from './favouritesStore.ts';
 import { WindowFocuser, type Focuser } from './focus/focuser.ts';
 import { MacFocuser } from './focus/mac.ts';
@@ -214,6 +214,7 @@ async function bootstrap(): Promise<void> {
     // The released ideas of the ticked projects are written as intake files, by `intake.ts` alone.
     intake: {
       write: writeIntakeIdea,
+      writeOrder,
       locate: (pathKey) => repository.getProject(pathKey)?.path ?? null,
       written: (projectPath) => void repository.refreshProject(projectPath),
     },

@@ -1,0 +1,99 @@
+{
+  "contract": 2,
+  "projects": [
+    {
+      "key": "tt-kingdom",
+      "name": "T&T Kingdom",
+      "sensitive": false,
+      "stage": "stable",
+      "milestone": "M32",
+      "sprints": [
+        {
+          "id": "S88",
+          "title": "The bridge",
+          "status": "done",
+          "storiesDone": 5,
+          "storiesTotal": 5
+        }
+      ],
+      "stories": [
+        {
+          "id": "620",
+          "title": "The order of the projects",
+          "status": "done"
+        }
+      ],
+      "cards": [],
+      "techDebt": 3,
+      "release": "yes",
+      "readAt": "2026-12-10T08:30:00.000Z",
+      "intake": [
+        {
+          "id": "idee-2",
+          "status": "story",
+          "story": "620",
+          "stories": [
+            {
+              "id": "620",
+              "title": "The order of the projects",
+              "status": "done",
+              "sprint": "S88",
+              "doneOn": "2026-12-09"
+            },
+            {
+              "id": "641",
+              "title": "A follow-up",
+              "status": "draft",
+              "sprint": null,
+              "doneOn": null
+            }
+          ]
+        }
+      ],
+      "lastRelease": {
+        "version": "0.22.0",
+        "date": "2026-12-10"
+      },
+      "ideas": [
+        {
+          "id": "idea-book",
+          "title": "The idea book",
+          "summary": "Ideas a project already holds appear in the idea book.",
+          "date": "2026-12-08",
+          "stories": [
+            {
+              "id": "620",
+              "title": "The order of the projects",
+              "status": "done",
+              "sprint": "S88",
+              "doneOn": "2026-12-09"
+            }
+          ],
+          "intake": "idee-2"
+        },
+        {
+          "id": "loose-thought",
+          "title": "A loose thought",
+          "summary": "Not taken by any story yet.",
+          "date": null,
+          "stories": [],
+          "intake": null
+        }
+      ]
+    },
+    {
+      "key": "private-notes",
+      "name": "Private notes",
+      "sensitive": true,
+      "stage": "prototype",
+      "milestone": null,
+      "sprints": [],
+      "stories": [],
+      "cards": [],
+      "techDebt": 0,
+      "release": "unknown",
+      "readAt": "2026-12-10T08:30:02.000Z",
+      "lastRelease": null
+    }
+  ]
+}

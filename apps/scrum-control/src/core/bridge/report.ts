@@ -13,6 +13,8 @@ import type { Snapshot } from '../scrum/parser.ts';
 import {
   BRIDGE_CONTRACT_VERSION,
   BRIDGE_LIMITS,
+  type BridgeIdeaFile,
+  type BridgeIdeaStory,
   type BridgeIntakeItem,
   type BridgeProject,
   type BridgeReleaseVerdict,
@@ -65,6 +67,22 @@ function verdict(kind: string | null | undefined): BridgeReleaseVerdict {
   return kind === 'yes' || kind === 'NO' || kind === 'UNVERIFIED' ? kind : 'unknown';
 }
 
+/** A day the contract accepts (`YYYY-MM-DD`, a real date), else null: one typed date must never make the court refuse the whole report. */
+const dayOrNull = (value: string | null | undefined): string | null =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
+
+const storiesOf = (stories: Snapshot['intake'][number]['stories']): BridgeIdeaStory[] =>
+  // What is not done yet first, so a long list never cuts off the stories the court still waits on.
+  [...stories.filter((st) => st.status !== 'done'), ...stories.filter((st) => st.status === 'done')]
+    .slice(0, BRIDGE_LIMITS.ideaStories)
+    .map((st) => ({
+      id: clip(st.id, BRIDGE_LIMITS.id),
+      title: clip(st.title, BRIDGE_LIMITS.title),
+      status: clip(st.status, BRIDGE_LIMITS.word),
+      sprint: st.sprint === null ? null : clip(st.sprint, BRIDGE_LIMITS.id),
+      doneOn: dayOrNull(st.doneOn),
+    }));
+
 /** The fates first (`taken`, `dropped`): they are what the court acts on, so a long list never cuts them off. */
 function intakeOf(snap: Snapshot): BridgeIntakeItem[] {
   const fated = snap.intake.filter((item) => item.status !== 'open');
@@ -73,6 +91,22 @@ function intakeOf(snap: Snapshot): BridgeIntakeItem[] {
     id: clip(item.id, BRIDGE_LIMITS.id),
     status: clip(item.status, BRIDGE_LIMITS.word),
     story: item.story === null ? null : clip(item.story, BRIDGE_LIMITS.id),
+    stories: storiesOf(item.stories),
+  }));
+}
+
+const IDEA_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/** Only the contract's fields of an idea file: never its body or its path. */
+function ideasOf(snap: Snapshot): BridgeIdeaFile[] {
+  // An id outside the contract's pattern would make the court refuse the whole report, so the file is dropped.
+  return (snap.ideas ?? []).filter((idea) => IDEA_ID.test(idea.id)).slice(0, BRIDGE_LIMITS.ideaFiles).map((idea) => ({
+    id: clip(idea.id, BRIDGE_LIMITS.id),
+    title: clip(idea.title, BRIDGE_LIMITS.name),
+    summary: clip(idea.summary, BRIDGE_LIMITS.summary),
+    date: dayOrNull(idea.date),
+    stories: storiesOf(idea.stories),
+    intake: idea.intake === null ? null : clip(idea.intake, BRIDGE_LIMITS.id),
   }));
 }
 
@@ -108,6 +142,8 @@ function projectOf(key: string, source: BridgeSource): BridgeProject {
     release: verdict(snap.release?.kind),
     readAt: new Date(Number.isFinite(snap.readAt) ? snap.readAt : 0).toISOString(),
     ...(snap.intakeKnown === true ? { intake: intakeOf(snap) } : {}),
+    ...(ideasOf(snap).length > 0 ? { ideas: ideasOf(snap) } : {}),
+    lastRelease: snap.lastRelease === null || snap.lastRelease === undefined ? null : { version: clip(snap.lastRelease.version, L.word), date: dayOrNull(snap.lastRelease.date) },
   };
 }
 
