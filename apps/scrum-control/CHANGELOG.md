@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.8.0 — 2026-12-12
+
 - **Ideas show their stories.** A taken idea on a project's page lists the stories that came of it
   and "n of m done"; the report to the court carries those story ids and titles (no story text)
   and the date of the last release, so the court can tell which ideas have shipped.
