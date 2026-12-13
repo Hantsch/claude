@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.8.1 — 2026-12-13
+
 - **"Shipped" no longer counts a sprint done after the release of the same day.** The report to
   the court carries the clock time of a sprint's end and of the last release (from the changelog
   heading, else from the release tag written that day), and the court compares them exactly. Needs
