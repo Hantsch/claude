@@ -146,13 +146,26 @@ describe('buildReport', () => {
     expect(checkBridgeReport(report).ok).toBe(true);
   });
 
+  it('sends a sprint\'s and a release\'s clock time, so the court tells a sprint done after a release of the same day', () => {
+    const snapshot = kingdomSnapshotWithIdeas();
+    const first = snapshot.ideas![0]!;
+    const story = { id: '1', title: 'S', status: 'done', sprint: 'S1', doneOn: '2026-12-13T14:37' };
+    const report = buildReport([
+      { pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot: { ...snapshot, ideas: [{ ...first, stories: [story] }], lastRelease: { version: '0.25.0', date: '2026-12-13T10:31' } } },
+    ]);
+    const project = report.projects[0]!;
+    expect(project.ideas![0]!.stories[0]!.doneOn).toBe('2026-12-13T14:37');
+    expect(project.lastRelease).toEqual({ version: '0.25.0', date: '2026-12-13T10:31' });
+    expect(checkBridgeReport(report).ok).toBe(true);
+  });
+
   it('leaves ideas out when a project holds none', () => {
     expect(buildReport(sources()).projects[0]).not.toHaveProperty('ideas');
   });
 
   it('the contract file is byte for byte the one the Kingdom keeps', () => {
     const text = readFileSync(new URL('../../src/core/bridge/contract.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(text).digest('hex')).toBe('c6d8d9d3e82489e75ec665193e7fcd0ea01e8f42436aa0e9ab34d350d67eb556');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('a4f13c584792416b2eedc0b6ed023274b3561454ff8f064ba34528ac72e4418d');
   });
 
   it('keeps long and empty texts inside the contract', () => {

@@ -246,8 +246,8 @@ export type IntakeStory = {
   // An open story: the open sprint whose `## Stories` lists it. A done one: its index line's
   // sprint slot, else the sprint whose list names it. Null when none does.
   sprint: string | null
-  // YYYY-MM-DD: for a done story whose sprint is done, the date of that sprint's last timestamped
-  // progress line. Null without a sprint, while the sprint runs, or without a timestamp.
+  // YYYY-MM-DDTHH:MM: for a done story whose sprint is done, the local moment of that sprint's last
+  // timestamped progress line. Null without a sprint, while the sprint runs, or without a timestamp.
   doneOn: string | null
 }
 
@@ -462,7 +462,9 @@ export type Snapshot = {
   record: ReleaseRecord | null
   // The newest release the user-facing changelog names (profile `changelog-path`, `CHANGELOG.md`
   // without the key): the topmost version heading, a tagged one in `version-section` style, and
-  // its date when the heading has one. Null for `none`, no file or no released version.
+  // its date when the heading has one: `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` with the heading's clock
+  // time or, for a day-only heading, the time of a loose tag file written that day. Null for `none`,
+  // no file or no released version.
   lastRelease: { version: string; date: string | null } | null
   readAt: number
 }

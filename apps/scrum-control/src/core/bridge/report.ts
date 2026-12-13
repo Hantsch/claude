@@ -13,6 +13,7 @@ import type { Snapshot } from '../scrum/parser.ts';
 import {
   BRIDGE_CONTRACT_VERSION,
   BRIDGE_LIMITS,
+  BRIDGE_MOMENT,
   type BridgeIdeaFile,
   type BridgeIdeaStory,
   type BridgeIntakeItem,
@@ -71,6 +72,10 @@ function verdict(kind: string | null | undefined): BridgeReleaseVerdict {
 const dayOrNull = (value: string | null | undefined): string | null =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
 
+/** A moment the contract accepts (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a real one), else null, for the same reason. */
+const momentOrNull = (value: string | null | undefined): string | null =>
+  typeof value === 'string' && BRIDGE_MOMENT.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
+
 const storiesOf = (stories: Snapshot['intake'][number]['stories']): BridgeIdeaStory[] =>
   // What is not done yet first, so a long list never cuts off the stories the court still waits on.
   [...stories.filter((st) => st.status !== 'done'), ...stories.filter((st) => st.status === 'done')]
@@ -80,7 +85,7 @@ const storiesOf = (stories: Snapshot['intake'][number]['stories']): BridgeIdeaSt
       title: clip(st.title, BRIDGE_LIMITS.title),
       status: clip(st.status, BRIDGE_LIMITS.word),
       sprint: st.sprint === null ? null : clip(st.sprint, BRIDGE_LIMITS.id),
-      doneOn: dayOrNull(st.doneOn),
+      doneOn: momentOrNull(st.doneOn),
     }));
 
 /** The fates first (`taken`, `dropped`): they are what the court acts on, so a long list never cuts them off. */
@@ -143,7 +148,7 @@ function projectOf(key: string, source: BridgeSource): BridgeProject {
     readAt: new Date(Number.isFinite(snap.readAt) ? snap.readAt : 0).toISOString(),
     ...(snap.intakeKnown === true ? { intake: intakeOf(snap) } : {}),
     ...(ideasOf(snap).length > 0 ? { ideas: ideasOf(snap) } : {}),
-    lastRelease: snap.lastRelease === null || snap.lastRelease === undefined ? null : { version: clip(snap.lastRelease.version, L.word), date: dayOrNull(snap.lastRelease.date) },
+    lastRelease: snap.lastRelease === null || snap.lastRelease === undefined ? null : { version: clip(snap.lastRelease.version, L.word), date: momentOrNull(snap.lastRelease.date) },
   };
 }
 

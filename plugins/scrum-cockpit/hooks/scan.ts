@@ -752,15 +752,38 @@ async function localRefs(r: Reader, root: string, kind: 'heads' | 'tags'): Promi
 
 const localBranches = (r: Reader, root: string) => localRefs(r, root, 'heads')
 
-// The day a sprint ended: the date of the last timestamped trail line of its progress.md,
-// `- 2026-12-10 14:02 · …`. A trail of clock-only lines (`- 09:52:01 · …`) has none.
+// When a sprint ended: the day and clock time of the last timestamped trail line of its progress.md,
+// `- 2026-12-10 14:02 · …` gives `2026-12-10T14:02` (local time, like a release heading's). A trail of
+// clock-only lines (`- 09:52:01 · …`) has none.
 export function sprintDoneOn(progressText: string): string | null {
-  let day: string | null = null
+  let at: string | null = null
   for (const l of lines(progressText)) {
-    const m = /^\s*-\s+(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}/.exec(l)
-    if (m?.[1] !== undefined) day = m[1]
+    const m = /^\s*-\s+(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(l)
+    if (m?.[1] !== undefined && m[2] !== undefined) at = `${m[1]}T${m[2]}`
   }
-  return day
+  return at
+}
+
+// A local moment as the bridge carries it, `2026-12-13T10:31`.
+const localMoment = (d: Date): string => {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+// A release heading with only a day gets its clock time from the tag file written that day, while the tag
+// is still a loose ref: without one, a sprint done after a release of the same day would count as released.
+async function releaseClock(
+  r: Reader,
+  root: string,
+  release: { version: string; date: string | null } | null,
+): Promise<{ version: string; date: string | null } | null> {
+  if (release === null || release.date === null || release.date.length > 10) return release
+  const tag = (await r.list(`${root}/.git/refs/tags`)).find(
+    f => !f.isDir && (f.name === `v${release.version}` || f.name === release.version),
+  )
+  if (tag?.mtimeMs === undefined) return release
+  const at = localMoment(new Date(tag.mtimeMs))
+  return at.slice(0, 10) === release.date ? { ...release, date: at } : release
 }
 
 // A version in a changelog heading: `0.22.0`, `[1.2.0]`, `v4.18.0`; not part of a longer word.
@@ -769,7 +792,8 @@ const HEADING_VERSION = /(?<![\w.])\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\]?/
 // The newest release a changelog names: the topmost `#`–`###` heading with a version, the
 // open `Unreleased` block skipped. In `version-section` style the open block is itself a version
 // heading, so only one whose version is a tag (`v1.2.0` or `1.2.0`) is released. The date is the
-// heading's own ISO date; a heading without one gives a null date, never an older release's.
+// heading's own ISO date, with its clock time when it has one (`2026-12-13 10:31` gives
+// `2026-12-13T10:31`); a heading without one gives a null date, never an older release's.
 export function parseLastRelease(
   changelogText: string,
   style: string | null,
@@ -783,7 +807,8 @@ export function parseLastRelease(
     const version = HEADING_VERSION.exec(heading)?.[1]
     if (version === undefined) continue
     if (style === 'version-section' && !tags.includes(version) && !tags.includes(`v${version}`)) continue
-    return { version, date: /\b(\d{4}-\d{2}-\d{2})\b/.exec(heading)?.[1] ?? null }
+    const m = /\b(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\b/.exec(heading)
+    return { version, date: m?.[1] === undefined ? null : m[2] === undefined ? m[1] : `${m[1]}T${m[2]}` }
   }
   return null
 }
@@ -1162,10 +1187,14 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
   const lastRelease =
     changelogText === null
       ? null
-      : parseLastRelease(
-          changelogText,
-          changelogStyle,
-          changelogStyle === 'version-section' ? await localRefs(r, root, 'tags') : [],
+      : await releaseClock(
+          r,
+          root,
+          parseLastRelease(
+            changelogText,
+            changelogStyle,
+            changelogStyle === 'version-section' ? await localRefs(r, root, 'tags') : [],
+          ),
         )
 
   // Phase 4 runs after the review commit has moved the sprint to done/ and set it done, so

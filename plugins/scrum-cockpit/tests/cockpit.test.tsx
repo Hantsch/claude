@@ -1761,7 +1761,7 @@ const sprintOf = (id: string, status: string, ids: string[]) =>
   `---\nsprint: ${id}\nstatus: ${status}\n---\n\n# Sprint ${id} — x\n\n## Stories\n\n${ids.map(i => `- [x] ${i} — s${i}`).join('\n')}\n`
 
 // The base project plus an intake, done stories and done sprints; every read is recorded.
-function ideaProject(files: Record<string, string>, dirs: Record<string, { name: string; isDir: boolean }[]>) {
+function ideaProject(files: Record<string, string>, dirs: Record<string, { name: string; isDir: boolean; mtimeMs?: number }[]>) {
   const all: Record<string, string> = { ...FILES, ...files }
   const listing = { ...DIRS, ...dirs }
   const reads: string[] = []
@@ -1816,9 +1816,9 @@ test("the scanner reads each intake item's stories with status and sprint: open,
   ])
 })
 
-test("a story's done date is its done sprint's last progress line, and none without a sprint or while the sprint runs", async () => {
-  expect(sprintDoneOn('- 2026-11-01 09:00 · S02 · sprint · started\n- 2026-11-03 17:45 · S02 · review · done\n- 09:00:01 · x\n')).toBe('2026-11-03')
-  expect(sprintDoneOn('- 2026-11-01T09:00:00 · started\n')).toBe('2026-11-01')
+test("a story's done moment is its done sprint's last progress line, and none without a sprint or while the sprint runs", async () => {
+  expect(sprintDoneOn('- 2026-11-01 09:00 · S02 · sprint · started\n- 2026-11-03 17:45 · S02 · review · done\n- 09:00:01 · x\n')).toBe('2026-11-03T17:45')
+  expect(sprintDoneOn('- 2026-11-01T09:00:00 · started\n')).toBe('2026-11-01T09:00')
   expect(sprintDoneOn('- 09:52:01 · 266 · build · started\n')).toBeNull()
   expect(sprintDoneOn('')).toBeNull()
 
@@ -1843,12 +1843,12 @@ test("a story's done date is its done sprint's last progress line, and none with
   )
   const snap = await scan(r, '/proj', 0)
   expect(snap.intake[0]!.stories.map(s => [s.id, s.sprint, s.doneOn])).toEqual([
-    ['305', 'S2', '2026-11-03'],
+    ['305', 'S2', '2026-11-03T17:45'],
     // Built without a sprint: no done date.
     ['306', null, null],
     // Its sprint S36 still runs.
     ['268', 'S36', null],
-    ['281', 'S37', '2026-12-02'],
+    ['281', 'S37', '2026-12-02T16:30'],
   ])
   // Only the progress of the done sprints a story names is read, never every done sprint's.
   expect(reads.filter(p => /\/done\/S\d+\/progress\.md$/.test(p))).toEqual(['/proj/docs/sprints/done/S02/progress.md'])
@@ -1867,6 +1867,8 @@ test('the last release is the topmost version heading of the changelog, a tagged
   expect(parseLastRelease(sections, 'version-section', ['v1.2.0'])).toEqual({ version: '1.2.0', date: '2026-12-01' })
   expect(parseLastRelease(sections, 'version-section', ['1.3.0', 'v1.2.0'])).toEqual({ version: '1.3.0', date: '2026-12-11' })
   expect(parseLastRelease(sections, 'version-section', [])).toBeNull()
+  // A heading with a clock time keeps it, so a sprint done after a release of the same day is not in it.
+  expect(parseLastRelease('## Unreleased\n\n## 0.26.0 — 2026-12-13 18:05\n', null, [])).toEqual({ version: '0.26.0', date: '2026-12-13T18:05' })
 
   // The base project has no changelog.
   expect((await scan(reader, '/proj', 0)).lastRelease).toBeNull()
@@ -1892,6 +1894,16 @@ test('the last release is the topmost version heading of the changelog, a tagged
     { '/proj/.git/refs/tags': entries(['1.3.0']) },
   )
   expect((await scan(loose.r, '/proj', 0)).lastRelease).toEqual({ version: '1.3.0', date: '2026-12-11' })
+
+  // A day-only heading takes the clock time of its loose tag file when that file was written the same day.
+  const cut = new Date(2026, 11, 10, 10, 31, 24).getTime()
+  const clocked = ideaProject({ '/proj/CHANGELOG.md': keep }, { '/proj/.git/refs/tags': [{ name: 'v0.22.0', isDir: false, mtimeMs: cut }] })
+  expect((await scan(clocked.r, '/proj', 0)).lastRelease).toEqual({ version: '0.22.0', date: '2026-12-10T10:31' })
+  const later = ideaProject(
+    { '/proj/CHANGELOG.md': keep },
+    { '/proj/.git/refs/tags': [{ name: 'v0.22.0', isDir: false, mtimeMs: new Date(2026, 11, 12, 8, 0).getTime() }] },
+  )
+  expect((await scan(later.r, '/proj', 0)).lastRelease).toEqual({ version: '0.22.0', date: '2026-12-10' })
 })
 
 // --- the friction notes ---

@@ -12,6 +12,11 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- A story's `doneOn` carries the clock time of its sprint's last trail line (`2026-12-13T14:37`), and
+  `lastRelease.date` the clock time of the changelog heading (`## 0.26.0 — 2026-12-13 18:05`) or, for
+  a day-only heading, of the loose release tag written that day, so a sprint done after a release of
+  the same day no longer counts as released.
+
 ## 1.7.0 — 2026-12-12
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

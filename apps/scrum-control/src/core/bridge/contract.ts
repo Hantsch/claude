@@ -64,16 +64,30 @@ export type BridgeCardKind = (typeof BRIDGE_CARD_KINDS)[number];
 export type BridgeSprint = { id: string; title: string; status: string; storiesDone: number; storiesTotal: number };
 export type BridgeStory = { id: string; title: string; status: string };
 export type BridgeCard = { id: string; kind: BridgeCardKind; title: string; holdsWork: boolean };
-/** A story that grew out of an idea (version 2); `doneOn` is the day its sprint was done, `YYYY-MM-DD`. */
+/** A story that grew out of an idea (version 2); `doneOn` is when its sprint was done, a moment (`BRIDGE_MOMENT`). */
 export type BridgeIdeaStory = { id: string; title: string; status: string; sprint: string | null; doneOn: string | null };
 /** An idea the court released, as the project's intake holds it: `story` names the story that took it, once there is one. `stories` is version 2. */
 export type BridgeIntakeItem = { id: string; status: string; story: string | null; stories?: BridgeIdeaStory[] };
-/** The project's last release (version 2); `date` is `YYYY-MM-DD`, null when the PC does not know it. */
+/** The project's last release (version 2); `date` is when it was cut, a moment (`BRIDGE_MOMENT`), null when the PC does not know it. */
 export type BridgeLastRelease = { version: string; date: string | null };
 
-/** Released means: done, and its sprint was done on or before the release day (same day counts). Day strings compare as text. */
+/**
+ * A moment: a day `YYYY-MM-DD`, or a day and the PC's local clock time `YYYY-MM-DDTHH:MM`. Both moments of one
+ * report come from the same PC clock, so they compare as text without a time zone.
+ */
+export const BRIDGE_MOMENT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+
+/**
+ * Released means: done, and its sprint was done before the release was cut. With a clock time on both sides the
+ * exact order decides (a sprint done after a release of the same day is not in it); with only a day known, the
+ * same day counts.
+ */
 export function isStoryReleased(story: Pick<BridgeIdeaStory, "status" | "doneOn">, lastRelease: BridgeLastRelease | null | undefined): boolean {
-  return story.status === "done" && story.doneOn !== null && !!lastRelease && lastRelease.date !== null && story.doneOn <= lastRelease.date;
+  if (story.status !== "done" || story.doneOn === null || !lastRelease || lastRelease.date === null) return false;
+  const done = story.doneOn;
+  const cut = lastRelease.date;
+  if (done.length > 10 && cut.length > 10) return done <= cut;
+  return done.slice(0, 10) <= cut.slice(0, 10);
 }
 
 /** An idea file of the project, as the PC read it: no path and no body, only what the court shows. `date` is `YYYY-MM-DD`. */
@@ -207,6 +221,9 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
     }
     return true;
   };
+  const moment = (where: string, v: unknown): void => {
+    if (typeof v !== "string" || !BRIDGE_MOMENT.test(v) || Number.isNaN(Date.parse(v))) reasons.push(`${where}: a moment as YYYY-MM-DD or YYYY-MM-DDTHH:MM expected`);
+  };
   const v2 = raw.contract >= 2;
   const list = (where: string, v: unknown, max: number, each: (row: Record<string, unknown>, at: string) => void): void => {
     if (!Array.isArray(v)) return void reasons.push(`${where}: a list expected`);
@@ -260,7 +277,7 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
         text(`${sat}.title`, st.title, L.title);
         text(`${sat}.status`, st.status, L.word);
         if (st.sprint !== null) text(`${sat}.sprint`, st.sprint, L.id);
-        if (st.doneOn !== null) day(`${sat}.doneOn`, st.doneOn);
+        if (st.doneOn !== null) moment(`${sat}.doneOn`, st.doneOn);
       });
     };
     if (p.intake !== undefined) {
@@ -291,7 +308,7 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
       else {
         only(`${at}.lastRelease`, lr, ["version", "date"]);
         text(`${at}.lastRelease.version`, lr.version, L.word);
-        if (lr.date !== null) day(`${at}.lastRelease.date`, lr.date);
+        if (lr.date !== null) moment(`${at}.lastRelease.date`, lr.date);
       }
     }
   });
