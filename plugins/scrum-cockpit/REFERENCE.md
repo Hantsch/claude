@@ -135,10 +135,13 @@ you open a pane, press Refresh or save a setting:
 - the intake of ideas that reach the project (ai-scrum after 4.17), in the profile's
   `intake-path` (`docs/intake` without the key): of each `.md` file but the README the frontmatter
   (`id`, `title`, `status` `open`/`taken`/`dropped`, `source`, `created`, `story`, the optional
-  `rank`) and the body as the idea's text, as `Snapshot.intake` (by `rank`, lower first, then id).
+  `rank`, and `column` `konzept`/`bereit`, `bereit` without it) and the body as the idea's text, as `Snapshot.intake` (by `rank`, lower first, then id).
   A file without id, title or a valid status is skipped with a hint in `Snapshot.intakeSkipped`.
   Also exported: `intakeFile(idea)`, the pure name and text of an idea's intake file for a bridge
-  (an optional `rank` becomes the `rank:` line). `Snapshot.intakeFolder` is the folder from the project
+  (an optional `rank` becomes the `rank:` line, an optional `column` the `column:` line);
+  `withIntakeColumn(text, column)` sets that line in an existing file and nothing else. `orderText(entries)`
+  and `parseOrder(text)` write and read the idea folder's `ORDER.md` (sections `## Bereit`, `## Konzept`,
+  `## Offen`); `scan` sets `Idea.column` from it, null for an idea not named. `Snapshot.intakeFolder` is the folder from the project
   root and `Snapshot.intakeKnown` is true when it holds the README that `/ai-scrum:setup` writes.
   `story` may be a comma list (`612, 615`): `story` is the first id, `storyIds` all of them, and
   `stories` what became of each (`042` and `42` are one story): an open story file (its status, and
@@ -150,6 +153,7 @@ you open a pane, press Refresh or save a setting:
   `<sprints>/done/`, or `status: done` in the open folder) — `sprintDoneOn(text)` is the pure
   reader — and null without a sprint or while it runs; only the progress of the sprints the
   stories name is read. Read, not shown;
+- the plan results of the court's `/work`, any `.md` but the README directly in `<intake>/plans/`, as `Snapshot.plans` (newest `planned` first, then card; `plansSkipped` holds a hint per malformed file; `asksFolder` is the asks folder from the project root). Frontmatter `card`, `source` (`intake`|`idea`, as `from`), `choice` (`stories`|`concept`), `phase`, `concept` (a path or `none`), `planned`; sections `## Why` (one sentence), `## Stories` (`- 671 · title · sentence`), `## Phases` (`- 2 · title · text`), `## Assumptions` and `## Open Questions` (`- question → A034`; the card id is optional). A section may be missing, empty or `none`. A missing card, a bad `source` or `choice`, no Why, `choice: concept` without a concept path or a malformed story or phase line skips the file.
 - the user-facing changelog, the profile's `changelog-path` (`CHANGELOG.md` without the key, none
   for `none`), for `Snapshot.lastRelease` `{ version, date }`: the topmost `#`–`###` heading with a
   version (`0.22.0`, `[1.2.0]`, `v4.18.0`; `Unreleased` skipped) and its ISO date, null when it has

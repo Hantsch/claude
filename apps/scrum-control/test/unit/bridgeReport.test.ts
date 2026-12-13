@@ -12,7 +12,7 @@ import { parseCourtAddress, reportUrl } from '../../src/core/bridge/address.ts';
 import { BRIDGE_CONTRACT_VERSION, BRIDGE_LIMITS, checkBridgeReport, type BridgeReport } from '../../src/core/bridge/contract.ts';
 import { bridgeKeys, buildReport, reportFingerprint, type BridgeSource } from '../../src/core/bridge/report.ts';
 import type { Snapshot } from '../../src/core/scrum/parser.ts';
-import { kingdomSnapshot, kingdomSnapshotWithCards, kingdomSnapshotWithIdeas, notesSnapshot, SECRET_PATH, SECRET_TEXT } from '../fixtures/bridge/snapshots.ts';
+import { kingdomSnapshot, kingdomSnapshotWithCards, kingdomSnapshotWithIdeas, kingdomSnapshotWithPlans, notesSnapshot, SECRET_PATH, SECRET_TEXT } from '../fixtures/bridge/snapshots.ts';
 
 const example = (name: string): unknown => JSON.parse(readFileSync(new URL(`../fixtures/bridge/${name}`, import.meta.url), 'utf8'));
 
@@ -30,8 +30,8 @@ const byId = (report: BridgeReport): BridgeReport => ({
 });
 
 describe('buildReport', () => {
-  it('builds the Kingdom\'s version-2 example from fixture projects', () => {
-    expect(byId(buildReport(sources()))).toEqual(byId(example('report-v2.json') as BridgeReport));
+  it('builds the Kingdom\'s report example from fixture projects, sent at the current contract version', () => {
+    expect(byId(buildReport(sources()))).toEqual(byId({ ...(example('report-v2.json') as BridgeReport), contract: BRIDGE_CONTRACT_VERSION }));
   });
 
   it('fits the contract, and the contract\'s own checks still tell the good example from the bad one', () => {
@@ -40,6 +40,7 @@ describe('buildReport', () => {
     expect(checkBridgeReport(example('report.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report-with-intake.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report-with-ideas.json')).ok).toBe(true);
+    expect(checkBridgeReport(example('report-v3-plans.json')).ok).toBe(true);
     expect(checkBridgeReport(example('report-bad.json')).ok).toBe(false);
     expect(buildReport([]).contract).toBe(BRIDGE_CONTRACT_VERSION);
   });
@@ -114,7 +115,50 @@ describe('buildReport', () => {
 
   it('builds the Kingdom\'s example with idea files', () => {
     const sourcesWithIdeas = [sources()[0]!, sources()[1]!].map((s, i) => (i === 0 ? { ...s, snapshot: kingdomSnapshotWithIdeas() } : s));
-    expect(byId(buildReport(sourcesWithIdeas))).toEqual(byId(example('report-with-ideas.json') as BridgeReport));
+    expect(byId(buildReport(sourcesWithIdeas))).toEqual(byId({ ...(example('report-with-ideas.json') as BridgeReport), contract: BRIDGE_CONTRACT_VERSION }));
+  });
+
+  it('builds the Kingdom\'s example with plan results', () => {
+    const report = buildReport([{ pathKey: 'c:/dev/kingdom', name: 'T&T Kingdom', sensitive: false, snapshot: kingdomSnapshotWithPlans() }]);
+    expect(report.projects[0]!.plans).toEqual((example('report-v3-plans.json') as BridgeReport).projects[0]!.plans);
+  });
+
+  it('reports each plan result with its card, cut to the contract\'s limits', () => {
+    const L = BRIDGE_LIMITS;
+    const base = (kingdomSnapshotWithPlans() as unknown as { plans: Record<string, unknown>[] }).plans[0]!;
+    const long = (n: number): string => 'x'.repeat(n + 50);
+    const big = {
+      ...base,
+      why: long(L.sentence),
+      stories: Array.from({ length: L.planStories + 5 }, (_, i) => ({ id: `s${i}`, title: 'T', sentence: long(L.sentence) })),
+      phases: Array.from({ length: L.planPhases + 5 }, (_, i) => ({ number: i + 1, title: 'P', text: long(L.phaseText) })),
+      assumptions: Array.from({ length: L.planLines + 5 }, () => long(L.sentence)),
+      questions: Array.from({ length: L.planLines + 5 }, () => ({ text: long(L.question), card: null })),
+    };
+    const snapshot = { ...kingdomSnapshotWithPlans(), plans: Array.from({ length: L.plans + 5 }, (_, i) => ({ ...big, card: `c${i}` })) } as unknown as Snapshot;
+    const report = buildReport([{ pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot }]);
+    const plans = report.projects[0]!.plans!;
+    expect(plans).toHaveLength(L.plans);
+    expect(plans[0]!.card).toBe('c0');
+    expect(plans[0]!.stories).toHaveLength(L.planStories);
+    expect(plans[0]!.phases).toHaveLength(L.planPhases);
+    expect(plans[0]!.assumptions).toHaveLength(L.planLines);
+    expect(plans[0]!.questions).toHaveLength(L.planLines);
+    expect([...plans[0]!.why]).toHaveLength(L.sentence);
+    expect([...plans[0]!.phases[0]!.text]).toHaveLength(L.phaseText);
+    expect([...plans[0]!.questions[0]!.text]).toHaveLength(L.question);
+    expect(checkBridgeReport(report).ok).toBe(true);
+    const own = buildReport([{ pathKey: 'c:/dev/kingdom', name: 'K', sensitive: false, snapshot: kingdomSnapshotWithPlans() }]);
+    expect(checkBridgeReport(own).ok).toBe(true);
+    const text = JSON.stringify(own);
+    expect(text).not.toContain('secret-folder');
+    expect(text).not.toContain('planned');
+    expect(Object.keys(own.projects[0]!.plans![0]!).sort()).toEqual(['assumptions', 'card', 'choice', 'concept', 'from', 'phases', 'questions', 'stories', 'why']);
+  });
+
+  it('leaves plans out when the project\'s ai-scrum does not know the intake', () => {
+    const snapshot = { ...kingdomSnapshotWithPlans(), intakeKnown: false } as unknown as Snapshot;
+    expect(buildReport([{ pathKey: 'a', name: 'K', sensitive: false, snapshot }]).projects[0]).not.toHaveProperty('plans');
   });
 
   it('holds only the contract\'s fields of an idea file', () => {
@@ -165,7 +209,7 @@ describe('buildReport', () => {
 
   it('the contract file is byte for byte the one the Kingdom keeps', () => {
     const text = readFileSync(new URL('../../src/core/bridge/contract.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    expect(createHash('sha256').update(text).digest('hex')).toBe('a4f13c584792416b2eedc0b6ed023274b3561454ff8f064ba34528ac72e4418d');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('f0be3b38c499507e0f1727cd8c40d77f4e390bb6724ee2e89e666c6b1da981b2');
   });
 
   it('keeps long and empty texts inside the contract', () => {

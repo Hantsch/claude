@@ -1,0 +1,45 @@
+{
+  "contract": 3,
+  "projects": [
+    {
+      "key": "kingdom",
+      "name": "T&T Kingdom",
+      "sensitive": false,
+      "stage": "beta",
+      "milestone": "M5",
+      "sprints": [],
+      "stories": [],
+      "cards": [],
+      "techDebt": 0,
+      "release": "unknown",
+      "readAt": "2026-12-13T10:00:00.000Z",
+      "plans": [
+        {
+          "card": "idee-9",
+          "from": "idea",
+          "choice": "stories",
+          "why": "Ein Beet ist klein genug für zwei Stories.",
+          "stories": [
+            { "id": "701", "title": "Beet hinter dem Haus", "sentence": "Der König sieht ein Kräuterbeet hinter dem Haus." },
+            { "id": "702", "title": "Kräuter ernten", "sentence": "Die Königin erntet Kräuter für die Küche." }
+          ],
+          "phases": [{ "number": 1, "title": "Beet", "text": "Das Beet steht, die Kräuter wachsen." }],
+          "assumptions": ["Das Beet braucht keine Pflege."],
+          "questions": [{ "text": "Welche Kräuter sollen wachsen?", "card": "A3" }],
+          "concept": null
+        },
+        {
+          "card": "idee-4",
+          "from": "intake",
+          "choice": "concept",
+          "why": "Die Vorratsliste braucht erst ein Konzept.",
+          "stories": [],
+          "phases": [],
+          "assumptions": [],
+          "questions": [],
+          "concept": "docs/concepts/vorratsliste.md"
+        }
+      ]
+    }
+  ]
+}

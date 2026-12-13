@@ -33,14 +33,18 @@ possible, record it as a story or follow-up and name it in the commit message.
   (`claude plugin test plugins/scrum-cockpit`) must still pass.
 - **Three writes, one removal.** The app writes three things into a project. One is the answer of a
   card - `status:` and the lines under `## Answer` of a file in the project's cards folder (CONCEPT
-  §11). Only `src/main/cards.ts` does it, for a card named by project and id, after reading the
+  §11), from the King in the window or from the court (its answer to a plan question, `answerFromCourt`,
+  found only by an `A<number>` id in the asks folder, never rewriting an answered, closed or done card). Only
+  `src/main/cards.ts` does it, for a card named by project and id, after reading the
   file again. The other is a new intake file for an idea the owner released at the court (CONCEPT
   §15): the file `intakeFile` (the one parser) names, created exclusively in the intake folder
   (the profile's `intake-path`) of a project the owner ticked for the bridge, only where ai-scrum's
-  intake README is already there. Only `src/main/intake.ts` does it; it never overwrites, changes
-  or removes an intake file, never makes a folder and never commits. The third is the court's order of the
+  intake README is already there. Only `src/main/intake.ts` does it; it never overwrites or removes an intake file, never makes a folder and never commits. Its one
+  change to an existing file is `setIntakeColumn`: the `column:` line and nothing else, only of a file
+  the app wrote itself (named by `intakeFile` for the court id, a plain file, frontmatter id matching,
+  source starting `Kingdom,`), so a card moved Konzept to Bereit reaches the project. The third is the court's order of the
   project's ideas (CONCEPT §15): the one file `ORDER.md` in the profile's `ideas-path` folder, rewritten whole,
-  by `writeOrder` in the same module, only where that folder exists and `ORDER.md` is no link. And the app removes one kind of thing, only when the owner asks: history of the ai-scrum
+  by `writeOrder` in the same module, in the sections `## Bereit`, `## Konzept`, `## Offen` (numbering runs on; an old court's order stays a plain list; ids the court marks umgesetzt or abgenommen are left out), only where that folder exists and `ORDER.md` is no link. And the app removes one kind of thing, only when the owner asks: history of the ai-scrum
   files, moved to the bin (CONCEPT §14). Only `src/main/cleanup.ts` does it, with
   `shell.trashItem`, for items main selected from a read made for that call - the renderer names
   kinds and an age, never a path. Nothing is unlinked and nothing is cleaned up by itself.
@@ -70,7 +74,7 @@ possible, record it as a story or follow-up and name it in the commit message.
   it on and ticks a project; it sends only the contract's fields of the ticked projects
   (`core/bridge/report.ts`, a pure function) to the one configured address, and only
   `main/bridge.ts` does it. What it takes back and acts on is the list of ideas the owner released
-  (`core/bridge/ideas.ts` checks it): each becomes an intake file by the one writer above. The contract (version 2; the court accepts 1 and 2) exists twice, byte for byte: the Kingdom's
+  (`core/bridge/ideas.ts` checks it): each becomes an intake file by the one writer above. The contract (version 3; the court accepts 1, 2 and 3) exists twice, byte for byte: the Kingdom's
   `packages/shared/src/bridge/bridge.ts` is the source of truth and both tests pin its sha256 (copy it again, do not edit it
   here). The key lives only in the OS's protected storage; certificate checks are never switched off.
 - **A project is named by its key.** The renderer never sends a filesystem path to main; main

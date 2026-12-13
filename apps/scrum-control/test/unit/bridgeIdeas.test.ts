@@ -13,7 +13,7 @@ import { BRIDGE_IDEAS_CONFIRM_PATH, BRIDGE_IDEAS_PATH, checkBridgeConfirm } from
 import { IDEAS_PER_FETCH, confirmPathOf, intakeIdeaOf, intakeNameOf, readIdeas } from '../../src/core/bridge/ideas.ts';
 import { BridgeReporter, type BridgeTimers, type CourtTransport } from '../../src/main/bridge.ts';
 import { BridgeStore, type KeyProtection } from '../../src/main/bridgeStore.ts';
-import { writeIntakeIdea } from '../../src/main/intake.ts';
+import { setIntakeColumn, writeIntakeIdea } from '../../src/main/intake.ts';
 import type { BridgeSource } from '../../src/core/bridge/report.ts';
 import { parseIntake } from '../../src/core/scrum/parser.ts';
 import { kingdomSnapshot } from '../fixtures/bridge/snapshots.ts';
@@ -21,6 +21,7 @@ import { makeTempDir } from '../fixtures/tempDir.ts';
 
 const example = (name: string): { ideas: Record<string, unknown>[] } => JSON.parse(readFileSync(new URL(`../fixtures/bridge/${name}`, import.meta.url), 'utf8'));
 const EXAMPLE_IDEA = example('ideas-response.json').ideas[0] as Record<string, unknown>;
+const [KONZEPT_IDEA, BEREIT_IDEA] = example('ideas-response-v3.json').ideas as [Record<string, unknown>, Record<string, unknown>];
 const KEY = 'bk_live_0123456789abcdef';
 const ORIGIN = 'https://kingdom.lan:8420';
 const PROJECT_KEY = 'tt-kingdom';
@@ -35,7 +36,7 @@ describe('reading the court\'s ideas', () => {
     expect(read).toEqual({
       ideas: [expect.objectContaining({ id: 'idee-4', project: 'kingdom', place: 2 })],
       dropped: 0,
-      order: [{ project: 'kingdom', ids: ['idee-4', 'vorratsliste-plan', 'idee-7'] }],
+      order: [{ project: 'kingdom', ids: ['idee-4', 'vorratsliste-plan', 'idee-7'], columns: null }],
     });
     expect(readIdeas({ ideas: [] })!.order).toEqual([]);
     expect(intakeIdeaOf(read!.ideas[0]!)).toEqual({
@@ -45,9 +46,46 @@ describe('reading the court\'s ideas', () => {
       source: 'Kingdom, the King',
       created: '2026-12-10',
       rank: 2,
+      column: 'bereit',
     });
     expect(intakeNameOf(read!.ideas[0]!)).toBe('idee-4.md');
     expect(checkBridgeConfirm(example('ideas-confirm.json') as never).ok).toBe(true);
+  });
+
+  it('reads an idea in each column with it, and an idea of an older court as bereit', () => {
+    const read = readIdeas(example('ideas-response-v3.json'))!;
+    expect(read.dropped).toBe(0);
+    expect(read.ideas.map((i) => [i.id, i.column, i.releasedAt])).toEqual([
+      ['idee-9', 'konzept', null],
+      ['idee-4', 'bereit', '2026-12-10T09:00:00.000Z'],
+    ]);
+    expect(read.order).toEqual([{ project: 'kingdom', ids: ['idee-9', 'idee-4', 'vorratsliste-plan'], columns: ['konzept', 'bereit', 'offen'] }]);
+    expect(intakeIdeaOf(read.ideas[0]!).column).toBe('konzept');
+    expect(intakeIdeaOf(read.ideas[1]!).column).toBe('bereit');
+    expect(readIdeas({ ideas: [EXAMPLE_IDEA] })!.ideas[0]!.column).toBe('bereit');
+  });
+
+  it('drops an idea with a bad column, and keeps order columns only when they line up with the ids', () => {
+    const read = readIdeas({
+      ideas: [
+        { ...EXAMPLE_IDEA, id: 'a', column: 'offen' },
+        { ...EXAMPLE_IDEA, id: 'b', column: 7 },
+        { ...EXAMPLE_IDEA, id: 'c', column: 'konzept' },
+        { ...EXAMPLE_IDEA, id: 'd', column: 'bereit', releasedAt: null },
+      ],
+      order: [
+        { project: 'p', ids: ['x', 'bad id', 'y'], columns: ['konzept', 'bereit', 'offen'] },
+        { project: 'q', ids: ['x', 'y'], columns: ['konzept', 'nope'] },
+        { project: 'r', ids: ['x', 'y'], columns: ['konzept'] },
+      ],
+    })!;
+    expect(read.ideas.map((i) => i.id)).toEqual(['c']);
+    expect(read.dropped).toBe(3);
+    expect(read.order).toEqual([
+      { project: 'p', ids: ['x', 'y'], columns: ['konzept', 'offen'] },
+      { project: 'q', ids: ['x', 'y'], columns: null },
+      { project: 'r', ids: ['x', 'y'], columns: null },
+    ]);
   });
 
   it('drops an idea that does not fit, a doubled id and what is over the bound, and names the source of a proposal', () => {
@@ -95,18 +133,23 @@ interface Call {
   authorization: string;
 }
 
-/** A court that hands out `ideas`, answers confirmations per `confirmAnswers`, and records every request. */
-async function court(options: { ideas?: Record<string, unknown>[]; confirmStatus?: () => number; readme?: boolean; knownIntake?: boolean } = {}) {
+/** A court that hands out `ideas` (and `order`, changeable through `answer`), answers confirmations per `confirmStatus`, and records every request. */
+async function court(
+  options: { ideas?: Record<string, unknown>[]; order?: Record<string, unknown>[]; confirmStatus?: () => number; readme?: boolean; knownIntake?: boolean } = {},
+) {
   const root = await makeTempDir('sc-ideas-');
   const folder = join(root, 'docs', 'intake');
   await mkdir(folder, { recursive: true });
   if (options.readme !== false) await writeFile(join(folder, 'README.md'), '# Intake\n');
 
   const calls: Call[] = [];
-  const ideas = options.ideas ?? [{ ...EXAMPLE_IDEA, project: PROJECT_KEY }];
+  const answer: { ideas: Record<string, unknown>[]; order?: Record<string, unknown>[] } = {
+    ideas: options.ideas ?? [{ ...EXAMPLE_IDEA, project: PROJECT_KEY }],
+    order: options.order,
+  };
   const transport: CourtTransport = async (url, init) => {
     calls.push({ url, method: init.method, body: init.body ?? '', authorization: init.headers.Authorization ?? '' });
-    if (url.endsWith(BRIDGE_IDEAS_PATH)) return { status: 200, text: async () => JSON.stringify({ ideas }) };
+    if (url.endsWith(BRIDGE_IDEAS_PATH)) return { status: 200, text: async () => JSON.stringify(answer) };
     if (url.endsWith(BRIDGE_IDEAS_CONFIRM_PATH)) {
       const status = options.confirmStatus?.() ?? 200;
       return { status, text: async () => (status === 200 ? '{}' : '{"error":"unknown-idea"}') };
@@ -142,7 +185,7 @@ async function court(options: { ideas?: Record<string, unknown>[]; confirmStatus
     transport,
     now: () => clock,
     timers: fake,
-    intake: { write: writeIntakeIdea, locate: (pathKey) => (pathKey === 'c:/dev/kingdom' ? root : null), written: (path) => rescanned.push(path) },
+    intake: { write: writeIntakeIdea, setColumn: setIntakeColumn, locate: (pathKey) => (pathKey === 'c:/dev/kingdom' ? root : null), written: (path) => rescanned.push(path) },
   });
   store.change({ address: ORIGIN, key: KEY, enabled: true });
   store.mark('c:/dev/kingdom', { ticked: true });
@@ -150,6 +193,7 @@ async function court(options: { ideas?: Record<string, unknown>[]; confirmStatus
   return {
     root,
     folder,
+    answer,
     calls,
     store,
     reporter,
@@ -183,6 +227,54 @@ describe('fetching the released ideas', () => {
     expect(t.store.view([]).ideas).toMatchObject({ arrived: 1, error: null, problems: [] });
     // The report went first: the court names ideas by the projects of the latest one.
     expect(t.calls[0]!.url.endsWith('/api/bridge/report')).toBe(true);
+    t.reporter.dispose();
+  });
+
+  it('writes a court idea in Konzept as an open intake item with column konzept and confirms it', async () => {
+    const t = await court({ ideas: [{ ...KONZEPT_IDEA, project: PROJECT_KEY }] });
+    await t.reporter.fetchNow();
+    expect(await t.files()).toEqual(['README.md', 'idee-9.md']);
+    const text = await readFile(join(t.folder, 'idee-9.md'), 'utf8');
+    expect(text).toMatch(/^status: open$/m);
+    expect(text).toMatch(/^column: konzept$/m);
+    expect(parseIntake('docs/intake/idee-9.md', text)).toMatchObject({ id: 'idee-9', status: 'open', column: 'konzept', source: 'Kingdom, the Queen' });
+    const confirms = t.requests(BRIDGE_IDEAS_CONFIRM_PATH);
+    expect(confirms.map((call) => JSON.parse(call.body))).toEqual([{ id: 'idee-9', path: 'docs/intake/idee-9.md' }]);
+    t.reporter.dispose();
+  });
+
+  it('writes a court idea in Bereit as before, with column bereit', async () => {
+    const t = await court({ ideas: [{ ...BEREIT_IDEA, project: PROJECT_KEY }] });
+    await t.reporter.fetchNow();
+    expect(await t.files()).toEqual(['README.md', 'idee-4.md']);
+    const text = await readFile(join(t.folder, 'idee-4.md'), 'utf8');
+    expect(text).toMatch(/^column: bereit$/m);
+    expect(parseIntake('docs/intake/idee-4.md', text)).toMatchObject({ id: 'idee-4', status: 'open', column: 'bereit', rank: 2, source: 'Kingdom, the King' });
+    expect(t.requests(BRIDGE_IDEAS_CONFIRM_PATH).map((call) => JSON.parse(call.body))).toEqual([{ id: 'idee-4', path: 'docs/intake/idee-4.md' }]);
+    t.reporter.dispose();
+  });
+
+  it("a fetched idea the court's order names as Bereit is read as bereit after the next fetch, in the same and only file", async () => {
+    const t = await court({
+      ideas: [{ ...KONZEPT_IDEA, project: PROJECT_KEY }],
+      order: [{ project: PROJECT_KEY, ids: ['idee-9'], columns: ['konzept'] }],
+    });
+    await t.reporter.fetchNow();
+    const file = join(t.folder, 'idee-9.md');
+    // The project's workflow took it meanwhile; those lines are the project's and must survive.
+    const taken = (await readFile(file, 'utf8')).replace('status: open', 'status: taken').replace('story: none', 'story: 700');
+    await writeFile(file, taken);
+
+    // Confirmed, so no longer handed out: only the order says where it stands now.
+    t.answer.ideas = [];
+    t.answer.order = [{ project: PROJECT_KEY, ids: ['idee-9'], columns: ['bereit'] }];
+    await t.reporter.fetchNow();
+    expect(await t.files()).toEqual(['README.md', 'idee-9.md']);
+    const text = await readFile(file, 'utf8');
+    expect(text).toBe(taken.replace('column: konzept\n', 'column: bereit\n'));
+    expect(parseIntake('docs/intake/idee-9.md', text)).toMatchObject({ id: 'idee-9', status: 'taken', story: '700', column: 'bereit' });
+    expect(t.rescanned).toEqual([t.root, t.root]);
+    expect(t.requests(BRIDGE_IDEAS_CONFIRM_PATH)).toHaveLength(1);
     t.reporter.dispose();
   });
 

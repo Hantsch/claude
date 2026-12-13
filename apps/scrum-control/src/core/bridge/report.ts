@@ -17,6 +17,7 @@ import {
   type BridgeIdeaFile,
   type BridgeIdeaStory,
   type BridgeIntakeItem,
+  type BridgePlan,
   type BridgeProject,
   type BridgeReleaseVerdict,
   type BridgeReport,
@@ -115,6 +116,22 @@ function ideasOf(snap: Snapshot): BridgeIdeaFile[] {
   }));
 }
 
+/** Only the contract's fields of a plan result: never its path, its planned stamp or its phase. */
+function plansOf(snap: Snapshot): BridgePlan[] {
+  const L = BRIDGE_LIMITS;
+  return (snap.plans ?? []).slice(0, L.plans).map((plan) => ({
+    card: clip(plan.card, L.id),
+    from: plan.from,
+    choice: plan.choice,
+    why: clip(plan.why, L.sentence),
+    stories: plan.stories.slice(0, L.planStories).map((st) => ({ id: clip(st.id, L.id), title: clip(st.title, L.title), sentence: clip(st.sentence, L.sentence) })),
+    phases: plan.phases.slice(0, L.planPhases).map((ph) => ({ number: ph.number, title: clip(ph.title, L.title), text: clip(ph.text, L.phaseText) })),
+    assumptions: plan.assumptions.slice(0, L.planLines).map((a) => clip(a, L.sentence)),
+    questions: plan.questions.slice(0, L.planLines).map((q) => ({ text: clip(q.text, L.question), card: q.card === null ? null : clip(q.card, L.id) })),
+    concept: plan.concept === null ? null : clip(plan.concept, L.path),
+  }));
+}
+
 function projectOf(key: string, source: BridgeSource): BridgeProject {
   const { snapshot: snap } = source;
   const L = BRIDGE_LIMITS;
@@ -148,6 +165,7 @@ function projectOf(key: string, source: BridgeSource): BridgeProject {
     readAt: new Date(Number.isFinite(snap.readAt) ? snap.readAt : 0).toISOString(),
     ...(snap.intakeKnown === true ? { intake: intakeOf(snap) } : {}),
     ...(ideasOf(snap).length > 0 ? { ideas: ideasOf(snap) } : {}),
+    ...(snap.intakeKnown === true && (snap.plans ?? []).length > 0 ? { plans: plansOf(snap) } : {}),
     lastRelease: snap.lastRelease === null || snap.lastRelease === undefined ? null : { version: clip(snap.lastRelease.version, L.word), date: momentOrNull(snap.lastRelease.date) },
   };
 }

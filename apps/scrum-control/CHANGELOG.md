@@ -11,6 +11,14 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **Konzept cards reach the project with their column.** An idea the court holds as a Konzept card is
+  written into the intake as `status: open` with `column: konzept`; when the King moves it to Bereit, the
+  app rewrites only that `column:` line, and only of an intake file it wrote itself. `ORDER.md` now has the
+  sections `## Bereit`, `## Konzept` and `## Offen` (an old court's order stays a plain list; ideas the
+  court marks umgesetzt or abgenommen are left out), and the parser reads it. Bridge contract version 3.
+- **The court's answer reaches the card.** A plan question the King answers at the court is written into
+  the found card (`A<number>`, still open) of the project and confirmed once; the plan's result rides in the report.
+
 ## 0.8.1 — 2026-12-13
 
 - **"Shipped" no longer counts a sprint done after the release of the same day.** The report to

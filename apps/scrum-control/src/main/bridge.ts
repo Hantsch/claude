@@ -19,18 +19,24 @@
  *    presses the button. Only an idea of a ticked project is written; a project whose ai-scrum does
  *    not know the intake gets no file and the idea stays released at court. A confirmation that
  *    fails is made again on the next fetch, which finds the file and writes nothing a second time.
+ *  - The court's column of an idea (Konzept or Bereit) follows into its intake file: when an idea
+ *    arrives whose file is already there, and for each id the court's order names, also after the
+ *    idea was confirmed and is no longer handed out. Only the `column:` line of a file the app
+ *    wrote ever changes (`intake.ts` decides that).
  *  - The key is read from the store for each request and put into one header. It is in no log,
  *    no message and no error text.
  */
 
-import { confirmUrl, ideasUrl, reportUrl } from '../core/bridge/address.ts';
-import { BRIDGE_LIMITS, checkBridgeConfirm, checkBridgeReport, type BridgeReport } from '../core/bridge/contract.ts';
+import { answersConfirmUrl, confirmUrl, ideasUrl, reportUrl } from '../core/bridge/address.ts';
+import { BRIDGE_LIMITS, checkBridgeAnswerConfirm, checkBridgeConfirm, checkBridgeReport, type BridgeIdeaColumn, type BridgeReport } from '../core/bridge/contract.ts';
+import { readAnswers } from '../core/bridge/answers.ts';
 import { confirmPathOf, intakeIdeaOf, intakeNameOf, readIdeas } from '../core/bridge/ideas.ts';
 import { bridgeKeys, buildReport, reportFingerprint, type BridgeSource } from '../core/bridge/report.ts';
 import type { IntakeIdea } from '../core/scrum/parser.ts';
 import type { BridgeIdeaProblem } from '../shared/ipc.ts';
 import type { BridgeStore } from './bridgeStore.ts';
-import type { IntakeTarget, IntakeWrite, OrderWrite } from './intake.ts';
+import type { CourtAnswerResult } from './cards.ts';
+import type { ColumnWrite, IntakeTarget, IntakeWrite, OrderEntry, OrderWrite } from './intake.ts';
 
 /** At least one report in this time while the bridge is on (a constant, not a setting). */
 export const BRIDGE_INTERVAL_MS = 5 * 60_000;
@@ -122,11 +128,29 @@ const realTimers: BridgeTimers = {
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
 };
 
+/**
+ * ORDER.md's entries: an older court's ids without columns stay one plain list; an id the court
+ * has moved past Offen (done or accepted) needs no place in the order and is left out.
+ */
+function orderEntries(ids: readonly string[], columns: readonly BridgeIdeaColumn[] | null): OrderEntry[] {
+  if (columns === null) return ids.map((id) => ({ id, column: null }));
+  const out: OrderEntry[] = [];
+  ids.forEach((id, i) => {
+    const column = columns[i];
+    if (column === 'bereit' || column === 'konzept' || column === 'offen') out.push({ id, column });
+  });
+  return out;
+}
+
 /** What fetching ideas needs from outside: the one writer, and where a project is on this disk. */
 export interface IdeaIntake {
   write(target: IntakeTarget, idea: IntakeIdea): Promise<IntakeWrite>;
   /** Rewrites the project's ORDER.md (the folder is its `ideas-path`). */
-  writeOrder?(target: IntakeTarget, ids: readonly string[]): Promise<OrderWrite>;
+  writeOrder?(target: IntakeTarget, entries: readonly OrderEntry[]): Promise<OrderWrite>;
+  /** Sets the column line of the intake file the app wrote for this id (the folder is the intake). */
+  setColumn?(target: IntakeTarget, id: string, column: 'konzept' | 'bereit'): Promise<ColumnWrite>;
+  /** Writes the King's answer into the project's card (the folder is its `asks-path`). */
+  answer?(input: { projectPath: string; asksFolder: string; cardId: string; text: string }): Promise<CourtAnswerResult>;
   /** The project root of a repository key, or null when it is not there any more. */
   locate(pathKey: string): string | null;
   /** A file was written into this project: read it again at once. */
@@ -373,6 +397,10 @@ export class BridgeReporter {
       if (outcome.written) {
         written += 1;
         intake.written?.(projectPath);
+      } else if (intake.setColumn !== undefined) {
+        // The file was there already: the idea may have moved between Konzept and Bereit since.
+        const moved = await intake.setColumn({ projectPath, folder }, idea.id, idea.column ?? 'bereit');
+        if (moved.ok && moved.changed) intake.written?.(projectPath);
       }
       if (generation !== this.store.generation()) return;
       const confirmed = await this.confirm(connection, idea.id, path);
@@ -380,17 +408,66 @@ export class BridgeReporter {
     }
     for (const entry of list.order) {
       const source = ticked.find((candidate) => keys.get(candidate.pathKey) === entry.project);
-      const folder = source?.snapshot.ideasFolder;
       const projectPath = source === undefined ? null : intake.locate(source.pathKey);
+      if (source === undefined || projectPath === null) continue;
+      const ideasFolder = source.snapshot.ideasFolder;
       // A project without an ideas-path has no place for the order: nothing is written.
-      if (typeof folder !== 'string' || projectPath === null || intake.writeOrder === undefined) continue;
-      await intake.writeOrder({ projectPath, folder }, entry.ids);
+      if (typeof ideasFolder === 'string' && intake.writeOrder !== undefined) {
+        await intake.writeOrder({ projectPath, folder: ideasFolder }, orderEntries(entry.ids, entry.columns));
+      }
+      // A confirmed idea is no longer among the ideas handed out: the order is where its later column comes from.
+      const intakeFolder = source.snapshot.intakeFolder;
+      if (typeof intakeFolder !== 'string' || entry.columns === null || intake.setColumn === undefined) continue;
+      let changed = false;
+      for (const [i, id] of entry.ids.entries()) {
+        const column = entry.columns[i];
+        if (column !== 'konzept' && column !== 'bereit') continue;
+        const moved = await intake.setColumn({ projectPath, folder: intakeFolder }, id, column);
+        if (moved.ok && moved.changed) changed = true;
+      }
+      if (changed) intake.written?.(projectPath);
     }
+    const answerRows: BridgeIdeaProblem[] = [];
+    if (intake.answer !== undefined) unconfirmed += await this.collectAnswers(intake.answer, connection, answer, ticked, keys, answerRows, generation);
     if (generation !== this.store.generation()) return;
-    const rows: BridgeIdeaProblem[] = [...problems].map(([project, reason]) => ({ project, reason }));
+    const rows: BridgeIdeaProblem[] = [...[...problems].map(([project, reason]) => ({ project, reason })), ...answerRows];
     this.store.noteIdeas({ ok: true, at: this.now(), written, problems: rows });
     if (unconfirmed > 0) this.retryIdeas();
     else this.ideaFailures = 0;
+  }
+
+  /** Writes each answer of a ticked project into its card and confirms it; returns how many confirmations failed. */
+  private async collectAnswers(
+    answer: NonNullable<IdeaIntake['answer']>,
+    connection: { origin: string; key: string },
+    raw: unknown,
+    ticked: readonly BridgeSource[],
+    keys: ReadonlyMap<string, string>,
+    rows: BridgeIdeaProblem[],
+    generation: number,
+  ): Promise<number> {
+    let unconfirmed = 0;
+    for (const one of readAnswers(raw).answers) {
+      const source = ticked.find((candidate) => keys.get(candidate.pathKey) === one.project);
+      if (source === undefined) continue;
+      const projectPath = this.intake?.locate(source.pathKey) ?? null;
+      const asksFolder = source.snapshot.asksFolder;
+      if (projectPath === null || typeof asksFolder !== 'string') {
+        rows.push({ project: source.name, reason: `The answer to ${one.card} was not written: its asks folder cannot be used.` });
+        continue;
+      }
+      const outcome = await answer({ projectPath, asksFolder, cardId: one.card, text: one.text });
+      if (generation !== this.store.generation()) return unconfirmed;
+      if (outcome.state === 'unknown' || outcome.state === 'refused') {
+        rows.push({ project: source.name, reason: `The answer to ${one.card} was not written: ${outcome.message}` });
+        continue;
+      }
+      if (outcome.state === 'written') this.intake?.written?.(projectPath);
+      const check = checkBridgeAnswerConfirm({ project: one.project, card: one.card });
+      const told = check.ok && (await this.call(connection, answersConfirmUrl(connection.origin), 'POST', JSON.stringify(check.confirm))).ok;
+      if (!told) unconfirmed += 1;
+    }
+    return unconfirmed;
   }
 
   private ideasFailed(message: string): void {

@@ -195,6 +195,7 @@ describe('projectDetail on hand-built snapshots', () => {
       storyIds: stories.map((s) => s.id),
       stories,
       rank: null,
+      column: 'bereit' as const,
       text: 'secret text of the idea',
     });
     const snap = await withParts({

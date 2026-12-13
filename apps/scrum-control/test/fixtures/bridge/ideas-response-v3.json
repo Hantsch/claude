@@ -1,0 +1,31 @@
+{
+  "ideas": [
+    {
+      "id": "idee-9",
+      "project": "kingdom",
+      "title": "Kräutergarten",
+      "text": "Ein Beet hinter dem Haus.",
+      "teller": "queen",
+      "proposal": false,
+      "at": "2026-12-11T10:00:00.000Z",
+      "column": "konzept",
+      "releasedAt": null,
+      "place": 1
+    },
+    {
+      "id": "idee-4",
+      "project": "kingdom",
+      "title": "Vorratsliste",
+      "text": "Mehl, Salz, Honig und Hefe.",
+      "teller": "king",
+      "proposal": false,
+      "at": "2026-12-10T08:28:00.000Z",
+      "column": "bereit",
+      "releasedAt": "2026-12-10T09:00:00.000Z",
+      "place": 2
+    }
+  ],
+  "order": [
+    { "project": "kingdom", "ids": ["idee-9", "idee-4", "vorratsliste-plan"], "columns": ["konzept", "bereit", "offen"] }
+  ]
+}

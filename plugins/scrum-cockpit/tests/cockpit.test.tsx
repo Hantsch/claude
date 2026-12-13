@@ -7,6 +7,9 @@ import {
   currentMilestone,
   indexCount,
   intakeFile,
+  orderText,
+  parseOrder,
+  withIntakeColumn,
   parseIntake,
   parseFrictionLine,
   parseLastRelease,
@@ -1674,6 +1677,7 @@ test('the scanner reads the intake items with every field, by rank, and skips a 
     storyIds: ['042'],
     stories: [{ id: '042', title: '042', status: 'unknown', sprint: null, doneOn: null }],
     rank: 2,
+    column: 'bereit',
     text: 'Dig a moat.\n\nSecond paragraph.',
   })
   expect(snap.intake[2]).toMatchObject({ story: null, rank: null, status: 'open', text: 'Text' })
@@ -1988,6 +1992,7 @@ test('reads an idea file with and without frontmatter', async () => {
     date: '2026-11-20',
     stories: [],
     intake: null,
+    column: null,
   })
   expect(snap.ideasSkipped).toEqual([])
 })
@@ -2030,4 +2035,169 @@ test('a project without ideas-path has no ideas', async () => {
   const snap = await scan(reader, '/proj', 0)
   expect(snap.ideas).toEqual([])
   expect(snap.ideasSkipped).toEqual([])
+})
+
+// --- the column of a card ---
+
+const COLUMN_IDEA = { id: 'idea-1', title: 'T', text: 'x', source: 'Kingdom', created: '2026-12-10' }
+const withColumn = (column: string | null) =>
+  `---\nid: i\ntitle: T\nstatus: open\n${column === null ? '' : `column: ${column}\n`}---\n\nText`
+
+test('an intake item without a column reads as bereit, a column other than konzept or bereit skips the file, and intakeFile writes the column it is given', () => {
+  expect(parseIntake('p.md', withColumn(null))).toMatchObject({ column: 'bereit' })
+  expect(parseIntake('p.md', withColumn('KONZEPT'))).toMatchObject({ column: 'konzept' })
+  expect(parseIntake('p.md', withColumn('later'))).toBe('p.md: column must be konzept or bereit')
+  expect(intakeFile(COLUMN_IDEA).text).not.toContain('column:')
+  for (const column of ['konzept', 'bereit'] as const) {
+    const { text } = intakeFile({ ...COLUMN_IDEA, column, rank: 2 })
+    expect(parseIntake('p.md', text)).toMatchObject({ column, rank: 2 })
+    expect(text.indexOf('column:')).toBeGreaterThan(text.indexOf('story:'))
+    expect(text.indexOf('column:')).toBeLessThan(text.indexOf('rank:'))
+  }
+})
+
+test('the scanner returns each intake item\'s column: konzept, bereit, and bereit without the field', async () => {
+  const files: Record<string, string> = {
+    ...FILES,
+    '/proj/docs/intake/a.md': withColumn('konzept').replace('id: i', 'id: a'),
+    '/proj/docs/intake/b.md': withColumn('bereit').replace('id: i', 'id: b'),
+    '/proj/docs/intake/c.md': withColumn(null).replace('id: i', 'id: c'),
+  }
+  const r: Reader = {
+    configDir: '/home/.claude',
+    read: async p => files[p] ?? null,
+    list: async p => (p === '/proj/docs/intake' ? ['a.md', 'b.md', 'c.md'].map(name => ({ name, isDir: false })) : (DIRS[p] ?? [])),
+  }
+  const snap = await scan(r, '/proj', 0)
+  expect(Object.fromEntries(snap.intake.map(i => [i.id, i.column]))).toEqual({ a: 'konzept', b: 'bereit', c: 'bereit' })
+})
+
+test('withIntakeColumn replaces or inserts the column line and nothing else', () => {
+  const body = '\nBody\n---\ncolumn: bereit\n'
+  expect(withIntakeColumn(`---\nid: i\ncolumn: bereit # why\nrank: 1\n---\n${body}`, 'konzept')).toBe(
+    `---\nid: i\ncolumn: konzept # why\nrank: 1\n---\n${body}`,
+  )
+  expect(withIntakeColumn(`---\r\nid: i\r\nrank: 1\r\n---\r\n${body}`, 'konzept')).toBe(
+    `---\r\nid: i\r\nrank: 1\r\ncolumn: konzept\r\n---\r\n${body}`,
+  )
+  expect(withIntakeColumn(`---\nid: i\n---\n${body}`, 'bereit')).toBe(`---\nid: i\ncolumn: bereit\n---\n${body}`)
+  for (const text of ['no frontmatter\ncolumn: bereit', '---\nid: i\ncolumn: bereit\n']) {
+    expect(withIntakeColumn(text, 'konzept')).toBe(text)
+  }
+})
+
+test('ORDER.md names each idea\'s column in its section and the scanner returns it; an old file or an idea not named has none', async () => {
+  const entries = [
+    { id: 'old', column: null },
+    { id: 'b1', column: 'bereit' as const },
+    { id: 'k1', column: 'konzept' as const },
+    { id: 'b2', column: 'bereit' as const },
+  ]
+  const text = orderText(entries)
+  expect(text.indexOf('## Bereit')).toBeLessThan(text.indexOf('## Konzept'))
+  expect(text).not.toContain('## Offen')
+  expect(text).toMatch(/\n1\. old\n/)
+  expect(text).toMatch(/\n4\. k1\n/)
+  expect(parseOrder(text)).toEqual([entries[0], entries[1], entries[3], entries[2]])
+  expect(parseOrder('1. a\n2. b\n')).toEqual([{ id: 'a', column: null }, { id: 'b', column: null }])
+  expect(parseOrder('## KONZEPT\n\n1. a\n## Offen\n2. b')).toEqual([{ id: 'a', column: 'konzept' }, { id: 'b', column: 'offen' }])
+
+  const scanWith = async (order: string | null) => {
+    const files: Record<string, string> = {
+      ...FILES,
+      '/proj/.claude/ai-scrum.md': `${FILES['/proj/.claude/ai-scrum.md']}\nideas-path: docs/ideas`,
+      '/proj/docs/ideas/a.md': '# Idea: A\n',
+      '/proj/docs/ideas/b.md': '# Idea: B\n',
+      '/proj/docs/ideas/c.md': '# Idea: C\n',
+      ...(order === null ? {} : { '/proj/docs/ideas/ORDER.md': order }),
+    }
+    const r: Reader = {
+      configDir: '/home/.claude',
+      read: async p => files[p] ?? null,
+      list: async p => (p === '/proj/docs/ideas' ? ['a.md', 'b.md', 'c.md', 'ORDER.md'].map(name => ({ name, isDir: false })) : (DIRS[p] ?? [])),
+    }
+    return Object.fromEntries((await scan(r, '/proj', 0)).ideas.map(i => [i.id, i.column]))
+  }
+  expect(await scanWith(orderText([{ id: 'a', column: 'konzept' }, { id: 'b', column: 'offen' }]))).toEqual({ a: 'konzept', b: 'offen', c: null })
+  expect(await scanWith('# Order\n\n1. a\n2. b\n')).toEqual({ a: null, b: null, c: null })
+  expect(await scanWith(null)).toEqual({ a: null, b: null, c: null })
+})
+
+const planText = (head: string, body: string) =>
+  `---\ncard: ${head}\nsource: intake\nchoice: stories\nphase: none\nconcept: none\nplanned: 2026-12-12\n---\n\n# Moat\n\n${body}`
+
+const scanPlans = async (files: Record<string, string>) => {
+  const dir = '/proj/docs/intake/plans'
+  const dirs = { ...DIRS, [dir]: Object.keys(files).map(p => ({ name: p.slice(dir.length + 1), isDir: false })) }
+  const r: Reader = { configDir: '/home/.claude', read: async p => files[p] ?? FILES[p] ?? null, list: async p => dirs[p] ?? [] }
+  return scan(r, '/proj', 0)
+}
+
+test('scan returns the plan result of a card planned as stories', async () => {
+  const snap = await scanPlans({
+    '/proj/docs/intake/plans/idea-7f3a.md': planText(
+      'idea-7f3a',
+      '## Why\nA moat keeps the rabbits out.\n\n## Stories\n- 671 · Dig the moat · The ground gets a ditch.\n- 672 · Fill it · Water flows in.\n\n## Phases\nnone\n\n## Assumptions\n- none\n',
+    ),
+    '/proj/docs/intake/plans/README.md': 'not a plan',
+  })
+  expect(snap.plansSkipped).toEqual([])
+  expect(snap.asksFolder).toBe('docs/asks')
+  expect(snap.plans).toEqual([
+    {
+      card: 'idea-7f3a',
+      from: 'intake',
+      path: 'docs/intake/plans/idea-7f3a.md',
+      choice: 'stories',
+      why: 'A moat keeps the rabbits out.',
+      concept: null,
+      planned: '2026-12-12',
+      stories: [
+        { id: '671', title: 'Dig the moat', sentence: 'The ground gets a ditch.' },
+        { id: '672', title: 'Fill it', sentence: 'Water flows in.' },
+      ],
+      phases: [],
+      assumptions: [],
+      questions: [],
+    },
+  ])
+})
+
+test('scan returns the plan result of a card planned as a concept, with its phases and path', async () => {
+  const text =
+    '---\ncard: garden\nsource: idea\nchoice: concept\nphase: 2 # first slice\nconcept: docs/concepts/garden.md\nplanned: 2026-12-13\n---\n\n# Garden\n\n## Why\nOne garden.\n\n## Phases\n- 1 · Beds · Dig beds.\n- 2 · Paths · Lay paths, then lamps.\n\n## Assumptions\n- Soil is fine\n\n## Open Questions\n- Which flowers? → A034\n- Budget?\n'
+  const snap = await scanPlans({ '/proj/docs/intake/plans/garden.md': text, '/proj/docs/intake/plans/old.md': planText('old', '## Why\nOld.\n') })
+  expect(snap.plans.map(p => p.card)).toEqual(['garden', 'old'])
+  expect(snap.plans[0]).toMatchObject({
+    from: 'idea',
+    choice: 'concept',
+    concept: 'docs/concepts/garden.md',
+    stories: [],
+    phases: [
+      { number: 1, title: 'Beds', text: 'Dig beds.' },
+      { number: 2, title: 'Paths', text: 'Lay paths, then lamps.' },
+    ],
+    assumptions: ['Soil is fine'],
+    questions: [
+      { text: 'Which flowers?', card: 'A034' },
+      { text: 'Budget?', card: null },
+    ],
+  })
+})
+
+test('a malformed plan file is skipped with a hint and the scan goes on', async () => {
+  const ok = planText('good', '## Why\nFine.\n')
+  const snap = await scanPlans({
+    '/proj/docs/intake/plans/good.md': ok,
+    '/proj/docs/intake/plans/nocard.md': ok.replace('card: good\n', ''),
+    '/proj/docs/intake/plans/badsource.md': ok.replace('source: intake', 'source: mail'),
+    '/proj/docs/intake/plans/badchoice.md': ok.replace('choice: stories', 'choice: both'),
+    '/proj/docs/intake/plans/nowhy.md': planText('nowhy', '## Stories\nnone\n'),
+    '/proj/docs/intake/plans/noconcept.md': ok.replace('choice: stories', 'choice: concept'),
+    '/proj/docs/intake/plans/badstory.md': planText('badstory', '## Why\nX.\n\n## Stories\n- Dig · no id\n'),
+    '/proj/docs/intake/plans/badphase.md': planText('badphase', '## Why\nX.\n\n## Phases\n- 1 · only title\n'),
+  })
+  expect(snap.plans.map(p => p.card)).toEqual(['good'])
+  expect(snap.plansSkipped).toHaveLength(7)
+  expect(snap.plansSkipped.join('\n')).toContain('docs/intake/plans/nocard.md')
 })

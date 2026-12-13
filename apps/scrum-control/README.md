@@ -290,9 +290,9 @@ there (see below).
 **Ideas.** An idea the King or Queen releases at the court arrives in the project as one new file
 in its intake folder (`docs/intake` unless the profile says otherwise), written at the next report
 or when you press **Fetch ideas now** in Settings → Court bridge. Scrum Control only ever creates
-that file: it never changes or removes one and never commits it; the project's next ai-scrum run
+that file: it never removes one and never commits it, and changes only the `column:` line of a file it wrote itself (a card moved from Konzept to Bereit); the project's next ai-scrum run
 does. For a project whose profile names an `ideas-path`, it also writes the King's order of the
-ideas into `ORDER.md` in that folder (that one file, rewritten whole, only where the folder exists). A project whose ai-scrum does not know the intake yet (run `/ai-scrum:setup` there) gets no
+ideas into `ORDER.md` in that folder (that one file, rewritten whole, in the sections Bereit, Konzept and Offen, only where the folder exists). A project whose ai-scrum does not know the intake yet (run `/ai-scrum:setup` there) gets no
 file, and Settings names it. The project page lists the ideas waiting, and the tile counts them; each idea you took shows its
 stories and "n of m done".
 
@@ -312,7 +312,7 @@ switches certificate checks off and has no setting for it.
 
 - Send prompts to sessions, approve permissions, start or stop sessions or sprints, or run any
   ai-scrum command or git command - it never writes into Claude Code's data, and into a project
-  only the answer of a card (see Inbox) and, when you ticked it for the bridge, a new intake file for
+  only the answer of a card (see Inbox) and, when you ticked it for the bridge, a new intake file (and its column line) for
   an idea released at your kingdom: no code, no story, no commit. The only program it starts
   is VS Code, on a project folder
 - Remove anything by itself: finished work goes to the bin only when you start **Clean up...**

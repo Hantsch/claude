@@ -367,7 +367,7 @@ How CONCEPT §11 is built.
 | Cards in the summary | `ScrumCard` in `src/core/scrum/types.ts` (the parser's `Card`, repeated for the renderer), copied in `summarize` |
 | Watching the cards folder | `ScrumMonitor.profilePaths` / `watchTargetsFor` in `src/core/scrum/monitor.ts` |
 | The card write into a project | `src/main/cards.ts` - `answerCard`, `reopenCard`; `toReply` checks what the window sent |
-| The other write into a project: a new intake file | `src/main/intake.ts` - `writeIntakeIdea`; the idea's check is `core/bridge/ideas.ts`, the call is `main/bridge.ts` |
+| The other write into a project: a new intake file | `src/main/intake.ts` - `writeIntakeIdea`, and `setIntakeColumn` for the `column:` line of a file the app wrote; the idea's check is `core/bridge/ideas.ts`, the call is `main/bridge.ts` |
 | Evidence | `readEvidenceImage`, `evidenceFile` in `src/main/cards.ts` |
 | Later | `src/main/inboxStore.ts` (`inbox.json` in the data dir) |
 | IPC | `answerCard`, `reopenCard`, `discussCard`, `getInboxLater`, `setCardLater`, `getCardEvidence`, `openCardEvidence` in `src/shared/ipc.ts`, handled in `src/main/ipc.ts` |

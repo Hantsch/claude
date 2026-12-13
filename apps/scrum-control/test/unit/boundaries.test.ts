@@ -206,7 +206,9 @@ describe('architecture boundaries', () => {
     for (const [url, method] of [['reportUrl', 'POST'], ['ideasUrl', 'GET'], ['confirmUrl', 'POST']]) {
       expect(body, url).toMatch(new RegExp(`this\\.call\\(connection, ${url}\\(connection\\.origin\\), '${method}'`));
     }
-    expect(body.match(/this\.call\(/g) ?? []).toHaveLength(3);
+    // The fourth call confirms an answer of the court that was written into a card (CONCEPT §11).
+    expect(body).toMatch(/this\.call\(connection, answersConfirmUrl\(connection\.origin\), 'POST'/);
+    expect(body.match(/this\.call\(/g) ?? []).toHaveLength(4);
     expect(body.match(/Authorization/g) ?? []).toHaveLength(1);
 
     // 3. Nothing is sent unless the store says the bridge is on, and a request can neither hang
@@ -285,6 +287,15 @@ describe('architecture boundaries', () => {
     expect(body).toMatch(/withCardAnswer\(text, lines\)/);
     expect(body).toMatch(/withoutCardAnswer\(text\)/);
 
+    // 3b. The court's answer (CONCEPT §11) adds no write path: it finds the card by listing the asks
+    //     folder, takes only an `A<number>` id from the court, leaves an answered, closed or done card
+    //     alone, and writes through `answerCard` like the King's own answer.
+    expect(body).toMatch(/COURT_CARD_ID = \/\^A\\d\+\$\//);
+    const court = body.slice(body.indexOf('export async function answerFromCourt('));
+    expect(court).toMatch(/await projectFolder\(projectPath, asksFolder\)/);
+    expect(court).toMatch(/card\.status !== 'open'/);
+    expect(court.match(/await answerCard\(/g) ?? []).toHaveLength(1);
+
     // 4. Plain Node: no Electron, no shell, no network, no Claude Code location.
     expect(importsAny(`${ELECTRON}|node:child_process|child_process`, { subpaths: true }).test(body)).toBe(false);
     expect(importsAny(NETWORK_MODULES).test(body)).toBe(false);
@@ -292,25 +303,42 @@ describe('architecture boundaries', () => {
     expect(body).not.toMatch(/claudeDir|claudeHome|claudeRoot|\.claude\b/i);
   });
 
-  it('main/intake.ts creates one new file in the project\'s intake folder and never changes or removes one (CONCEPT §15)', async () => {
+  it('main/intake.ts creates new intake files and changes only the column line of one it wrote (CONCEPT §15)', async () => {
     const body = await code(join(SRC, INTAKE));
 
-    // 1. Exactly one write, and it cannot replace a file: exclusive create. No other fs verb:
-    //    nothing is made a folder, moved, appended to or deleted.
-    //    The one other write is the court's ORDER.md in the ideas folder: the whole file, a fixed name.
-    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(2);
+    // 1. Exactly three writes. The new intake file cannot replace one: exclusive create. The
+    //    court's ORDER.md in the ideas folder: the whole file, a fixed name. And the column rewrite,
+    //    whose text is the parser's `withIntakeColumn` of the file just read: only that line moves.
+    //    No other fs verb: nothing is made a folder, moved, appended to or deleted.
+    expect(body.match(/\bwriteFile\s*\(/g) ?? []).toHaveLength(3);
     expect(body).toMatch(/await writeFile\(file, text, \{ encoding: 'utf8', flag: 'wx' \}\)/);
-    expect(body).toMatch(/await writeFile\(file, next, 'utf8'\)/);
-    expect(body).toMatch(/const next = orderText\(ids\);/);
+    expect(body.match(/await writeFile\(file, next, 'utf8'\)/g) ?? []).toHaveLength(2);
+    expect(body).toMatch(/const next = orderText\(entries\.map/);
+    expect(body).toMatch(/const next = withIntakeColumn\(old, column\);/);
     expect(body).toMatch(/const ORDER_FILE = 'ORDER\.md'/);
     expect(body.replace(/\bwriteFile\s*\(/g, '')).not.toMatch(FS_WRITE);
+
+    // 1b. The column rewrite touches only a file the app wrote: a plain file (no link), this id's,
+    //     with the court's `Kingdom,` source, all checked before its one write.
+    const start = body.indexOf('export async function setIntakeColumn(');
+    expect(start).toBeGreaterThan(-1);
+    const column = body.slice(start, body.indexOf('\nexport ', start + 1));
+    const write = column.indexOf('await writeFile(');
+    expect(write).toBeGreaterThan(-1);
+    for (const guard of ['await intakeFolder(target)', 'await lstat(file)', 'parseIntake(', 'found.id !== id', "startsWith('Kingdom,')", 'withIntakeColumn(']) {
+      expect(column.indexOf(guard), guard).toBeGreaterThan(-1);
+      expect(column.indexOf(guard), guard).toBeLessThan(write);
+    }
 
     // 2. The name is the parser's and plain, the folder is resolved inside the project (symlinks
     //    followed) and must already hold the README, and the file lies directly in that folder.
     expect(body).toMatch(/const \{ name, text \} = intakeFile\(idea\);/);
     expect(body).toMatch(/PLAIN_NAME = \/\^\[a-z0-9\]\[a-z0-9-\]\*\\\.md\$\//);
-    expect(body).toMatch(/insideProject\(target\.projectPath, target\.folder\)/);
-    expect(body).toMatch(/await realpath\(target\.projectPath\)/);
+    //    The check lives in projectFolder.ts, which both intake.ts and the court's answer use.
+    expect(body).toMatch(/await projectFolder\(target\.projectPath, target\.folder\)/);
+    const folderCheck = await code(join(SRC, 'main', 'projectFolder.ts'));
+    expect(folderCheck).toMatch(/insideProject\(projectPath, folder\)/);
+    expect(folderCheck).toMatch(/await realpath\(projectPath\)/);
     expect(body.indexOf("'readme.md'")).toBeGreaterThan(-1);
     expect(body.indexOf("'readme.md'")).toBeLessThan(body.indexOf('await writeFile('));
     expect(body).toMatch(/relative\(folder, file\) !== name/);
@@ -328,6 +356,11 @@ describe('architecture boundaries', () => {
       if (/\bwriteIntakeIdea\b/.test(await code(file))) users.push(relative(SRC, file));
     }
     expect(users.sort()).toEqual([join('main', 'index.ts'), INTAKE].sort());
+    const columnUsers: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      if (/\bsetIntakeColumn\b/.test(await code(file))) columnUsers.push(relative(SRC, file));
+    }
+    expect(columnUsers.sort()).toEqual([join('main', 'index.ts'), INTAKE].sort());
     const bridge = await code(join(SRC, BRIDGE));
     expect(bridge.match(/intake\.write\(/g) ?? []).toHaveLength(1);
     expect(bridge.indexOf('ticked.find(')).toBeGreaterThan(-1);

@@ -5,7 +5,10 @@
  */
 
 import { intakeFile, type IntakeIdea } from '../scrum/parser.ts';
-import { BRIDGE_LIMITS, checkBridgeConfirm, type BridgeIdea, type BridgeIdeaOrder } from './contract.ts';
+import { BRIDGE_IDEA_COLUMNS, BRIDGE_LIMITS, checkBridgeConfirm, type BridgeIdea, type BridgeIdeaColumn, type BridgeIdeaOrder } from './contract.ts';
+
+/** An order entry as read: `columns` lines up with `ids`, or is null when the court sent none (an older court) or they did not fit. */
+export type ReadIdeaOrder = Omit<BridgeIdeaOrder, 'columns'> & { columns: BridgeIdeaColumn[] | null };
 
 /** More ideas than this in one answer are left for the next fetch: a bound on what one request can make the app write. */
 export const IDEAS_PER_FETCH = 50;
@@ -22,7 +25,11 @@ function idea(raw: unknown): BridgeIdea | null {
   if (typeof o.text !== 'string' || chars(o.text) > IDEA_TEXT_MAX) return null;
   if (o.teller !== 'king' && o.teller !== 'queen' && o.teller !== null) return null;
   if (typeof o.proposal !== 'boolean') return null;
-  if (typeof o.at !== 'string' || typeof o.releasedAt !== 'string') return null;
+  if (typeof o.at !== 'string') return null;
+  // An older court sends no column: its ideas are all released. A card still in Konzept has no release date yet.
+  const column = o.column === undefined ? 'bereit' : o.column;
+  if (column !== 'bereit' && column !== 'konzept') return null;
+  if (typeof o.releasedAt !== 'string' && !(column === 'konzept' && o.releasedAt === null)) return null;
   if (typeof o.place !== 'number' || !Number.isInteger(o.place) || o.place < 1) return null;
   return {
     id: o.id,
@@ -32,6 +39,7 @@ function idea(raw: unknown): BridgeIdea | null {
     teller: o.teller,
     proposal: o.proposal,
     at: o.at,
+    column,
     releasedAt: o.releasedAt,
     place: o.place,
   };
@@ -42,21 +50,34 @@ export const ORDER_IDS_PER_PROJECT = 500;
 const ORDER_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** The King's order of each project's ideas; an entry or id that does not fit is left out, an answer without `order` has none. */
-function readOrder(raw: unknown): BridgeIdeaOrder[] {
+function readOrder(raw: unknown): ReadIdeaOrder[] {
   if (!Array.isArray(raw)) return [];
-  const out: BridgeIdeaOrder[] = [];
+  const out: ReadIdeaOrder[] = [];
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue;
     const o = entry as Record<string, unknown>;
     if (typeof o.project !== 'string' || o.project.trim() === '' || chars(o.project) > BRIDGE_LIMITS.id || !Array.isArray(o.ids)) continue;
-    const ids = [...new Set(o.ids.filter((id): id is string => typeof id === 'string' && ORDER_ID.test(id)))].slice(0, ORDER_IDS_PER_PROJECT);
-    out.push({ project: o.project, ids });
+    // Columns are paired with their id by index before the ids are filtered, so a dropped id takes its column with it.
+    const given = Array.isArray(o.columns) && o.columns.length === o.ids.length ? o.columns : null;
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    const columns: BridgeIdeaColumn[] = [];
+    let fits = given !== null;
+    o.ids.forEach((id, i) => {
+      if (typeof id !== 'string' || !ORDER_ID.test(id) || seen.has(id) || ids.length >= ORDER_IDS_PER_PROJECT) return;
+      seen.add(id);
+      ids.push(id);
+      const column = given?.[i];
+      if (BRIDGE_IDEA_COLUMNS.includes(column as BridgeIdeaColumn)) columns.push(column as BridgeIdeaColumn);
+      else fits = false;
+    });
+    out.push({ project: o.project, ids, columns: fits ? columns : null });
   }
   return out;
 }
 
 /** The ideas of the court's answer that fit, in the order sent, at most `IDEAS_PER_FETCH`; `dropped` counts the rest that did not fit. */
-export function readIdeas(raw: unknown): { ideas: BridgeIdea[]; dropped: number; order: BridgeIdeaOrder[] } | null {
+export function readIdeas(raw: unknown): { ideas: BridgeIdea[]; dropped: number; order: ReadIdeaOrder[] } | null {
   if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as { ideas?: unknown }).ideas)) return null;
   const all = (raw as { ideas: unknown[] }).ideas;
   const ideas: BridgeIdea[] = [];
@@ -81,7 +102,7 @@ function sourceOf(one: BridgeIdea): string {
 
 /** What `intakeFile` needs: the court's id, title and text, the date it was told, and the order the King gave. */
 export function intakeIdeaOf(one: BridgeIdea): IntakeIdea {
-  return { id: one.id, title: one.title, text: one.text, source: sourceOf(one), created: one.at.slice(0, 10), rank: one.place };
+  return { id: one.id, title: one.title, text: one.text, source: sourceOf(one), created: one.at.slice(0, 10), rank: one.place, column: one.column };
 }
 
 /** The file name the idea will get; the same for the same id (the parser's rule). */

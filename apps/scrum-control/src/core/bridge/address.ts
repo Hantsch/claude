@@ -3,7 +3,7 @@
  * value is ever contacted (AC8), so what is kept is the parsed origin, never the raw text.
  */
 
-import { BRIDGE_IDEAS_CONFIRM_PATH, BRIDGE_IDEAS_PATH, BRIDGE_REPORT_PATH } from './contract.ts';
+import { BRIDGE_ANSWERS_CONFIRM_PATH, BRIDGE_IDEAS_CONFIRM_PATH, BRIDGE_IDEAS_PATH, BRIDGE_REPORT_PATH } from './contract.ts';
 
 /** `https://kingdom.lan:8420/` gives `https://kingdom.lan:8420`; anything that is no plain http(s) origin gives null. */
 export function parseCourtAddress(text: string): string | null {
@@ -36,4 +36,9 @@ export function ideasUrl(origin: string): string {
 /** The route that is told an idea's file was written. */
 export function confirmUrl(origin: string): string {
   return `${origin}${BRIDGE_IDEAS_CONFIRM_PATH}`;
+}
+
+/** The route that is told an answer was written into its card. */
+export function answersConfirmUrl(origin: string): string {
+  return `${origin}${BRIDGE_ANSWERS_CONFIRM_PATH}`;
 }

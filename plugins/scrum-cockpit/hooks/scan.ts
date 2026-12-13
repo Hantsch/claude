@@ -13,6 +13,7 @@ import type {
   Idea,
   IntakeItem,
   IntakeStory,
+  PlanResult,
   Launch,
   Milestone,
   Prototype,
@@ -57,6 +58,8 @@ const CARD_FILE = /^A\d+.*\.md$/
 const IDEA_ID = /^[a-z0-9][a-z0-9-]*$/
 const IDEA_FILE = /^(?!(?:readme|order)\.md$).+\.md$/i
 const INTAKE_FILE = /^(?!readme\.md$)[a-z0-9][a-z0-9-]*\.md$/i
+// A plan result the court's /work writes, any `.md` but the README, directly in `<intake>/plans/`.
+const PLAN_FILE = /^(?!readme\.md$).+\.md$/i
 const LIST_ITEM = /^(?:\d+[.)]|[-*])\s+/
 const EXPECT = /^Expect:\s*/i
 
@@ -886,6 +889,8 @@ export type IntakeIdea = {
   created: string
   // The order the sender gave (1 first); no `rank` line without it.
   rank?: number
+  // Where the card stands; no `column` line without it (reads as `bereit`).
+  column?: 'konzept' | 'bereit'
 }
 
 // The file name and text of an idea's intake file, as a pure function. The name comes from the id
@@ -910,6 +915,7 @@ export function intakeFile(idea: IntakeIdea): { name: string; text: string } {
       `source: ${oneLine(idea.source, 80)}`,
       `created: ${created}`,
       'story: none',
+      ...(idea.column === undefined ? [] : [`column: ${idea.column}`]),
       ...(idea.rank !== undefined && Number.isInteger(idea.rank) && idea.rank >= 1 ? [`rank: ${idea.rank}`] : []),
       '---',
       '',
@@ -917,6 +923,53 @@ export function intakeFile(idea: IntakeIdea): { name: string; text: string } {
       '',
     ].join('\n'),
   }
+}
+
+// The intake text with only the frontmatter's `column:` line replaced, or one added right before
+// the closing `---`; every other byte (line endings too) stays. No closed frontmatter: unchanged.
+export function withIntakeColumn(text: string, column: 'konzept' | 'bereit'): string {
+  const front = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^---[ \t]*\r?$/m.exec(text)
+  if (front === null || front.index !== 0) return text
+  const nl = text.includes('\r\n') ? '\r\n' : '\n'
+  const line = /^(column:[ \t]*)[^\s#]*/m
+  const head = line.test(front[0])
+    ? front[0].replace(line, (_all, key: string) => `${key}${column}`)
+    : front[0].replace(/---([ \t]*\r?)$/, (_all, tail: string) => `column: ${column}${nl}---${tail}`)
+  return head + text.slice(front[0].length)
+}
+
+export type OrderColumn = 'bereit' | 'konzept' | 'offen'
+
+// The text of ORDER.md: the header, ids without a column as the old plain numbered list, then
+// one numbered section per column (numbers run on); a section without ids is left out.
+export function orderText(entries: { id: string; column: OrderColumn | null }[]): string {
+  let n = 0
+  const list = (ids: string[]) => ids.map(id => `${++n}. ${id}`).join('\n')
+  const sections: string[] = []
+  const plain = entries.filter(e => e.column === null).map(e => e.id)
+  if (plain.length > 0) sections.push(list(plain))
+  for (const [heading, column] of [['Bereit', 'bereit'], ['Konzept', 'konzept'], ['Offen', 'offen']] as const) {
+    const ids = entries.filter(e => e.column === column).map(e => e.id)
+    if (ids.length > 0) sections.push(`## ${heading}\n\n${list(ids)}`)
+  }
+  return `# Order of the ideas\n\nWritten by the court (the Kingdom), do not edit: it is rewritten whenever the King changes the order.\nIdeas not named here come after these, by date.\n\n${sections.join('\n\n')}\n`
+}
+
+// ORDER.md back into entries in file order; a list line before any heading has no column.
+export function parseOrder(text: string): { id: string; column: OrderColumn | null }[] {
+  const out: { id: string; column: OrderColumn | null }[] = []
+  let column: OrderColumn | null = null
+  for (const l of lines(text)) {
+    const heading = /^##[ \t]+(\S+)/.exec(l)
+    if (heading !== null) {
+      const word = (heading[1] ?? '').toLowerCase()
+      column = word === 'bereit' || word === 'konzept' || word === 'offen' ? word : null
+      continue
+    }
+    const id = /^\s*\d+\.[ \t]+(\S+)/.exec(l)?.[1]
+    if (id !== undefined) out.push({ id, column })
+  }
+  return out
 }
 
 // One intake file. A string is a hint: what is wrong, so the file is skipped and the scan goes on.
@@ -928,6 +981,8 @@ export function parseIntake(path: string, text: string): IntakeItem | string {
   if (status !== 'open' && status !== 'taken' && status !== 'dropped') {
     return `${path}: status must be open, taken or dropped`
   }
+  const column = (fm['column'] ?? 'bereit').toLowerCase()
+  if (column !== 'konzept' && column !== 'bereit') return `${path}: column must be konzept or bereit`
   const all = lines(text)
   const end = all.findIndex((l, i) => i > 0 && l.trim() === '---')
   if (end < 0) return `${path}: the frontmatter is never closed`
@@ -948,13 +1003,72 @@ export function parseIntake(path: string, text: string): IntakeItem | string {
     storyIds,
     stories: [],
     rank,
+    column,
     text: all.slice(end + 1).join('\n').trim(),
+  }
+}
+
+// The `## <name>` section of a plan result as its non-empty lines; a missing section or `none` is empty.
+function planSection(all: string[], name: string): string[] {
+  const start = all.findIndex(l => l.trim().toLowerCase() === `## ${name.toLowerCase()}`)
+  if (start < 0) return []
+  const out: string[] = []
+  for (const l of all.slice(start + 1)) {
+    if (/^#{1,2}\s/.test(l)) break
+    if (l.trim() !== '') out.push(l.trim())
+  }
+  return out.length === 1 && /^(?:-\s+)?none$/i.test(out[0]!) ? [] : out
+}
+
+// One plan result file. A string is a hint, so the file is skipped and the scan goes on.
+export function parsePlan(path: string, text: string): PlanResult | string {
+  const fm = frontmatter(text)
+  const all = lines(text)
+  if (!fm['card']) return `${path}: no card`
+  const source = fm['source']
+  if (source !== 'intake' && source !== 'idea') return `${path}: source must be intake or idea`
+  const choice = fm['choice']
+  if (choice !== 'stories' && choice !== 'concept') return `${path}: choice must be stories or concept`
+  const concept = fm['concept'] && fm['concept'].toLowerCase() !== 'none' ? fm['concept'] : null
+  if (choice === 'concept' && concept === null) return `${path}: choice concept needs a concept path`
+  const why = planSection(all, 'Why').join(' ')
+  if (why === '') return `${path}: no why`
+  const stories: PlanResult['stories'] = []
+  for (const l of planSection(all, 'Stories')) {
+    const m = /^-\s+(\d+)\s+·\s+(.+?)\s+·\s+(.+)$/.exec(l)
+    if (m === null) return `${path}: malformed story line: ${l}`
+    stories.push({ id: m[1]!, title: m[2]!, sentence: m[3]! })
+  }
+  const phases: PlanResult['phases'] = []
+  for (const l of planSection(all, 'Phases')) {
+    const m = /^-\s+(\d+)\s+·\s+(.+?)\s+·\s+(.+)$/.exec(l)
+    if (m === null) return `${path}: malformed phase line: ${l}`
+    phases.push({ number: Number(m[1]), title: m[2]!, text: m[3]! })
+  }
+  const assumptions = planSection(all, 'Assumptions').map(l => l.replace(/^-\s+/, ''))
+  const questions = planSection(all, 'Open Questions').map(l => {
+    const body = l.replace(/^-\s+/, '')
+    const m = /^(.*?)\s*→\s*(A\d+)\s*$/.exec(body)
+    return { text: m ? m[1]! : body, card: m ? m[2]! : null }
+  })
+  return {
+    card: fm['card'],
+    from: source,
+    path,
+    choice,
+    why,
+    concept,
+    planned: fm['planned'] || null,
+    stories,
+    phases,
+    assumptions,
+    questions,
   }
 }
 
 // One idea file as a pure function. Frontmatter keys win; a file without them (a plain note with a
 // `# Idea: ...` heading and a `State:` line) gets title, summary and date from its text.
-export function parseIdea(name: string, text: string): Omit<Idea, 'stories'> & { storyIds: string[] } {
+export function parseIdea(name: string, text: string): Omit<Idea, 'stories' | 'column'> & { storyIds: string[] } {
   const fm = frontmatter(text)
   const all = lines(text)
   const closed = all[0]?.trim() === '---' ? all.findIndex((l, i) => i > 0 && l.trim() === '---') : -1
@@ -1068,6 +1182,17 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     (a, b) =>
       (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.id.localeCompare(b.id, undefined, { numeric: true }),
   )
+  // The plan results the court's /work writes into `<intake>/plans/`; a malformed file is skipped with a hint.
+  const plans: PlanResult[] = []
+  const plansSkipped: string[] = []
+  for (const file of (await r.list(`${paths.intake}/plans`)).filter(f => !f.isDir && PLAN_FILE.test(f.name))) {
+    const text = await r.read(`${paths.intake}/plans/${file.name}`)
+    if (text === null) continue
+    const plan = parsePlan(`${intakeFolder}/plans/${file.name}`, text)
+    if (typeof plan === 'string') plansSkipped.push(plan)
+    else plans.push(plan)
+  }
+  plans.sort((a, b) => (b.planned ?? '').localeCompare(a.planned ?? '') || a.card.localeCompare(b.card, undefined, { numeric: true }))
   // The friction notes: the file is append-only, so the last matching lines are the newest.
   // Lines inside a code fence are examples (the template's head has one), never notes.
   let fenced = false
@@ -1163,6 +1288,7 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
   const ideas: Idea[] = []
   const ideasSkipped: string[] = []
   if (paths.ideas !== null) {
+    const order = new Map(parseOrder((await r.read(`${paths.ideas}/ORDER.md`)) ?? '').map(e => [e.id, e.column]))
     for (const file of (await r.list(paths.ideas)).filter(f => !f.isDir && IDEA_FILE.test(f.name))) {
       // The bridge contract takes lower-case ids only; a file named otherwise is named, not reported as an idea.
       const text = IDEA_ID.test(file.name.replace(/\.md$/i, '')) ? await r.read(`${paths.ideas}/${file.name}`) : null
@@ -1173,7 +1299,7 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
       const { storyIds, ...idea } = parseIdea(file.name, text)
       const found: IntakeStory[] = []
       for (const id of storyIds) found.push(await intakeStory(id))
-      ideas.push({ ...idea, stories: found })
+      ideas.push({ ...idea, stories: found, column: order.get(idea.id) ?? null })
     }
     ideas.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
   }
@@ -1274,6 +1400,9 @@ export async function scan(r: Reader, root: string, now: number): Promise<Snapsh
     intakeSkipped,
     intakeFolder,
     intakeKnown,
+    plans,
+    plansSkipped,
+    asksFolder: paths.asks.slice(root.length + 1),
     ideasFolder: paths.ideas === null ? null : paths.ideas.slice(root.length + 1),
     ideas,
     ideasSkipped,

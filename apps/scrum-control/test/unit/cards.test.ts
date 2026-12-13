@@ -4,13 +4,14 @@
  * changes, which lines, and that nothing else does.
  */
 
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   EVIDENCE_MAX_BYTES,
   REPLY_MAX_CHARS,
   answerCard,
+  answerFromCourt,
   evidenceFile,
   insideProject,
   isImagePath,
@@ -254,5 +255,59 @@ describe('Later', () => {
     expect(new InboxStore(dir).get(NOW)).toEqual({});
     await writeFile(join(dir, 'inbox.json'), JSON.stringify({ later: { a: 'soon', b: NOW + 1 } }));
     expect(new InboxStore(dir).get(NOW)).toEqual({ b: NOW + 1 });
+  });
+});
+
+describe('answering a card for the court', () => {
+  const ask = (root: string, cardId: string, text = 'JSON, for the partner.') => answerFromCourt({ projectPath: root, asksFolder: 'docs/asks', cardId, text });
+
+  it("a court answer becomes the card's answer and nothing else in the card changes", async () => {
+    const root = await projectWith({ 'docs/asks/A007-export-format.md': DECIDE, 'docs/asks/A008-push.md': DO });
+    const before = await tree(root);
+    const result = await ask(root, 'A007');
+    expect(result.state).toBe('written');
+    const after = await tree(root);
+    expect(after['docs/asks/A007-export-format.md']).toBe(DECIDE.replace('status: open', 'status: answered').replace(/## Answer\n$/, '## Answer\n\nJSON, for the partner.\n'));
+    expect({ ...after, 'docs/asks/A007-export-format.md': '' }).toEqual({ ...before, 'docs/asks/A007-export-format.md': '' });
+  });
+
+  it('a card already answered, closed or in done is not written again', async () => {
+    const answered = DECIDE.replace('status: open', 'status: answered').replace(/## Answer\n$/, '## Answer\n\nCSV\n');
+    const root = await projectWith({
+      'docs/asks/A007-export-format.md': answered,
+      'docs/asks/A008-push.md': DO.replace('status: open', 'status: closed'),
+      'docs/asks/done/A009-old.md': DO.replace('id: A008', 'id: A009'),
+    });
+    const before = await tree(root);
+    for (const id of ['A007', 'A008', 'A009']) expect((await ask(root, id)).state).toBe('already');
+    expect(await tree(root)).toEqual(before);
+  });
+
+  it('a hostile card id or a link never leads a court answer out of the asks folder', async () => {
+    const root = await projectWith({ 'docs/asks/A007-export-format.md': DECIDE });
+    const outside = await makeTempDir('sc-outside-');
+    await writeFile(join(outside, 'A001.md'), DECIDE.replace('id: A007', 'id: A001'));
+    await writeFile(join(outside, 'A002.md'), DECIDE.replace('id: A007', 'id: A002'));
+    await mkdir(join(root, 'docs/asks2'), { recursive: true });
+    for (const id of ['../A007', 'A007/../A007', 'A007.md', 'a7', 'A', '../../outside/A001', 'A1\n']) expect((await ask(root, id)).state).toBe('refused');
+    expect((await answerFromCourt({ projectPath: root, asksFolder: '../outside', cardId: 'A001', text: 'x' })).state).toBe('refused');
+    try {
+      await symlink(outside, join(root, 'docs/linked'), 'dir');
+      await symlink(join(outside, 'A002.md'), join(root, 'docs/asks/A002-link.md'));
+    } catch {
+      return; // links need rights on some systems; the plain refusals above still hold
+    }
+    expect((await answerFromCourt({ projectPath: root, asksFolder: 'docs/linked', cardId: 'A001', text: 'x' })).state).toBe('refused');
+    expect((await ask(root, 'A002')).state).toBe('unknown');
+    expect(await readFile(join(outside, 'A001.md'), 'utf8')).toMatch(/status: open/);
+    expect(await readFile(join(outside, 'A002.md'), 'utf8')).toMatch(/status: open/);
+  });
+
+  it('an answer for a card that does not exist writes nothing', async () => {
+    const root = await projectWith({ 'docs/asks/A007-export-format.md': DECIDE });
+    const before = await tree(root);
+    expect((await ask(root, 'A99')).state).toBe('unknown');
+    expect((await ask(root, 'A70')).state).toBe('unknown');
+    expect(await tree(root)).toEqual(before);
   });
 });

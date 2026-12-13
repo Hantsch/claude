@@ -13,8 +13,8 @@
  * inside it. No runtime electron import: unit-testable in plain Node.
  */
 
-import { readFile, stat, writeFile } from 'node:fs/promises';
-import { basename, extname, isAbsolute, relative, resolve } from 'node:path';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   cardAnswerLines,
   parseCard,
@@ -23,6 +23,7 @@ import {
   type CardReply,
 } from '../core/scrum/parser.ts';
 import type { CardActionResult } from '../shared/ipc.ts';
+import { projectFolder } from './projectFolder.ts';
 
 /** A card as the app's own project list names it. Never built from renderer input. */
 export interface CardTarget {
@@ -150,4 +151,49 @@ export async function readEvidenceImage(projectPath: string, evidencePath: strin
   } catch {
     return null;
   }
+}
+
+/** What became of an answer the court handed over. Only `written` and `already` are confirmed to the court. */
+export type CourtAnswerResult = { state: 'written' | 'already' | 'unknown' | 'refused'; message: string };
+
+const COURT_CARD_ID = /^A\d+$/;
+
+/** The regular files (no link, no folder) of `folder` that belong to card `id`: `A3.md` or `A3-<slug>.md`. */
+async function cardFilesIn(folder: string, id: string): Promise<string[]> {
+  const entries = await readdir(folder, { withFileTypes: true });
+  return entries.filter((e) => e.isFile() && (e.name === `${id}.md` || (e.name.startsWith(`${id}-`) && e.name.endsWith('.md')))).map((e) => e.name);
+}
+
+/**
+ * Writes the King's answer, as the court handed it over, into the card of `cardId`. The card is found
+ * by listing the asks folder, never by a path the court named: the id is checked against `A<number>` and
+ * is all that is taken from the court besides the text. A card that is answered, closed or in `done/`
+ * is left as it is (`already`), so a retry after a lost confirmation never writes twice.
+ */
+export async function answerFromCourt(input: { projectPath: string; asksFolder: string; cardId: string; text: string }): Promise<CourtAnswerResult> {
+  const { projectPath, asksFolder, cardId, text } = input;
+  if (!COURT_CARD_ID.test(cardId)) return { state: 'refused', message: `${cardId.slice(0, 40)} is not a card id.` };
+  const asks = await projectFolder(projectPath, asksFolder);
+  if (!asks.ok) {
+    return { state: 'refused', message: asks.reason === 'outside' ? 'The asks folder lies outside the project.' : 'The asks folder does not exist.' };
+  }
+  let open: string[];
+  try {
+    open = await cardFilesIn(asks.folder, cardId);
+  } catch {
+    return { state: 'refused', message: 'The asks folder cannot be read.' };
+  }
+  if (open.length === 0) {
+    const done = await projectFolder(projectPath, join(asksFolder, 'done'));
+    const finished = done.ok ? await cardFilesIn(done.folder, cardId).catch(() => []) : [];
+    return finished.length > 0 ? { state: 'already', message: `${cardId} is in done already.` } : { state: 'unknown', message: `${cardId} is not a card of this project.` };
+  }
+  if (open.length > 1) return { state: 'refused', message: `More than one file is named for ${cardId}.` };
+  const cardPath = `${asksFolder.replace(/\\/g, '/').replace(/\/+$/, '')}/${open[0]}`;
+  const file = join(asks.folder, open[0]!);
+  const card = parseCard(cardPath, await readFile(file, 'utf8').catch(() => ''));
+  // `parseCard` gives null for a closed card.
+  if (card === null || card.status !== 'open') return { state: 'already', message: `${cardId} is answered or closed already.` };
+  const result = await answerCard({ projectPath, cardPath, cardId }, { text });
+  return { state: result.ok ? 'written' : 'refused', message: result.message };
 }

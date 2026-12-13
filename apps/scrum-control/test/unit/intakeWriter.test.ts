@@ -2,14 +2,15 @@
  * The writer of an intake file: the second thing the app writes into a project. It creates one
  * new file in the project's intake folder and nothing else: a hostile id or title cannot take the
  * file out of the folder, an existing file is never rewritten, and a folder that is not the
- * project's intake (missing, without ai-scrum's README, outside the project) gets nothing.
+ * project's intake (missing, without ai-scrum's README, outside the project) gets nothing. The one
+ * later change is the column line of a file the app wrote, every other byte kept.
  */
 
 import { mkdir, readFile, readdir, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { intakeFile, parseIntake } from '../../src/core/scrum/parser.ts';
-import { writeIntakeIdea, writeOrder } from '../../src/main/intake.ts';
+import { setIntakeColumn, writeIntakeIdea, writeOrder, type OrderEntry } from '../../src/main/intake.ts';
 import { makeTempDir } from '../fixtures/tempDir.ts';
 
 const idea = { id: 'idee-4', title: 'Vorratsliste', text: 'Mehl, Salz, Honig und Hefe.', source: 'Kingdom, the King', created: '2026-12-10', rank: 2 };
@@ -23,6 +24,9 @@ async function project(options: { readme?: boolean; folder?: string } = {}) {
 }
 
 const names = async (dir: string): Promise<string[]> => (await readdir(dir)).sort();
+
+/** An order as an older court sends it: ids only, no columns. */
+const plain = (...ids: string[]): OrderEntry[] => ids.map((id) => ({ id, column: null }));
 
 describe('writing an idea into the intake', () => {
   it('creates the file the parser builds, with the name and text of intakeFile', async () => {
@@ -103,12 +107,80 @@ describe('writing an idea into the intake', () => {
   });
 });
 
+describe('setting the column of an intake file', () => {
+  it('changes only the column line of an intake file the app wrote and leaves every other byte as it is', async () => {
+    const { root, folder } = await project();
+    await writeIntakeIdea({ projectPath: root, folder }, { ...idea, column: 'konzept' });
+    const file = join(root, folder, 'idee-4.md');
+    // `/roadmap plan` took the idea meanwhile: its status and stories are the project's own lines.
+    const taken = (await readFile(file, 'utf8')).replace('status: open', 'status: taken').replace('story: none', 'story: 612, 615') + 'Notes of the project.\n';
+    await writeFile(file, taken);
+    expect(await setIntakeColumn({ projectPath: root, folder }, 'idee-4', 'bereit')).toEqual({ ok: true, changed: true });
+    expect(await readFile(file, 'utf8')).toBe(taken.replace('column: konzept\n', 'column: bereit\n'));
+    expect(parseIntake('docs/intake/idee-4.md', await readFile(file, 'utf8'))).toMatchObject({ status: 'taken', storyIds: ['612', '615'], column: 'bereit' });
+    expect(await setIntakeColumn({ projectPath: root, folder }, 'idee-4', 'bereit')).toEqual({ ok: true, changed: false });
+    expect(await names(join(root, folder))).toEqual(['README.md', 'idee-4.md']);
+
+    // A file from before the column existed gets the line added before the closing ---, its CRLF kept.
+    const older = await project();
+    const olderFile = join(older.root, older.folder, 'idee-4.md');
+    const crlf = intakeFile(idea).text.replace(/\n/g, '\r\n');
+    await writeFile(olderFile, crlf);
+    expect(await setIntakeColumn({ projectPath: older.root, folder: older.folder }, 'idee-4', 'konzept')).toEqual({ ok: true, changed: true });
+    expect(await readFile(olderFile, 'utf8')).toBe(crlf.replace('rank: 2\r\n---\r\n', 'rank: 2\r\ncolumn: konzept\r\n---\r\n'));
+  });
+
+  it('never changes an intake file the app did not write: another id, another source, a link', async () => {
+    const { root, folder } = await project();
+    const target = { projectPath: root, folder };
+    const file = join(root, folder, 'idee-4.md');
+    expect(await setIntakeColumn(target, 'idee-4', 'bereit')).toEqual({ ok: true, changed: false });
+    expect(await names(join(root, folder))).toEqual(['README.md']);
+
+    const otherId = intakeFile({ ...idea, id: 'someone-else', column: 'konzept' }).text;
+    await writeFile(file, otherId);
+    expect(await setIntakeColumn(target, 'idee-4', 'bereit')).toMatchObject({ ok: false, reason: 'foreign' });
+    expect(await readFile(file, 'utf8')).toBe(otherId);
+
+    const handTyped = '---\nid: idee-4\ntitle: Vorratsliste\nstatus: open\nsource: the King, typed by hand\ncolumn: konzept\n---\n\nMine.\n';
+    await writeFile(file, handTyped);
+    expect(await setIntakeColumn(target, 'idee-4', 'bereit')).toMatchObject({ ok: false, reason: 'foreign' });
+    expect(await readFile(file, 'utf8')).toBe(handTyped);
+
+    const linked = await project();
+    const outsideFile = join(linked.root, 'elsewhere.md');
+    const courtText = intakeFile({ ...idea, column: 'konzept' }).text;
+    await writeFile(outsideFile, courtText);
+    try {
+      await symlink(outsideFile, join(linked.root, linked.folder, 'idee-4.md'));
+    } catch {
+      return; // no symlink rights on this machine
+    }
+    expect(await setIntakeColumn({ projectPath: linked.root, folder: linked.folder }, 'idee-4', 'bereit')).toMatchObject({ ok: false, reason: 'foreign' });
+    expect(await readFile(outsideFile, 'utf8')).toBe(courtText);
+  });
+});
+
 describe('writing the order of the ideas', () => {
+  it("writes ORDER.md with a section per column, the court's order kept inside each", async () => {
+    const { root, folder } = await project({ folder: 'docs/ideas' });
+    const order: OrderEntry[] = [
+      { id: 'kraeuter', column: 'konzept' },
+      { id: 'idee-4', column: 'bereit' },
+      { id: 'brunnen', column: 'offen' },
+      { id: 'idee-1', column: 'bereit' },
+    ];
+    expect(await writeOrder({ projectPath: root, folder }, order)).toEqual({ ok: true });
+    const text = await readFile(join(root, folder, 'ORDER.md'), 'utf8');
+    expect(text.split('\n').filter((line) => /^(## |\d+\. )/.test(line))).toEqual(['## Bereit', '1. idee-4', '2. idee-1', '## Konzept', '3. kraeuter', '## Offen', '4. brunnen']);
+    expect(await names(join(root, folder))).toEqual(['ORDER.md', 'README.md']);
+  });
+
   it("writes the court's order of the ideas into ORDER.md and nothing else", async () => {
     const { root, folder } = await project({ folder: 'docs/ideas' });
     await writeFile(join(root, folder, 'wetter.md'), 'an idea file\n');
-    expect(await writeOrder({ projectPath: root, folder }, ['wetter', 'idee-4'])).toEqual({ ok: true });
-    expect(await writeOrder({ projectPath: root, folder }, ['idee-4', 'wetter'])).toEqual({ ok: true });
+    expect(await writeOrder({ projectPath: root, folder }, plain('wetter', 'idee-4'))).toEqual({ ok: true });
+    expect(await writeOrder({ projectPath: root, folder }, plain('idee-4', 'wetter'))).toEqual({ ok: true });
     const text = await readFile(join(root, folder, 'ORDER.md'), 'utf8');
     expect(text).toMatch(/do not edit/);
     expect(text.split('\n').filter((line) => /^\d+\. /.test(line))).toEqual(['1. idee-4', '2. wetter']);
@@ -118,29 +190,29 @@ describe('writing the order of the ideas', () => {
 
   it('does not rewrite ORDER.md when its content would be the same', async () => {
     const { root, folder } = await project({ folder: 'docs/ideas' });
-    await writeOrder({ projectPath: root, folder }, ['a', 'b']);
+    await writeOrder({ projectPath: root, folder }, plain('a', 'b'));
     const file = join(root, folder, 'ORDER.md');
     const old = new Date('2020-01-01T00:00:00Z');
     await utimes(file, old, old);
-    expect(await writeOrder({ projectPath: root, folder }, ['a', 'b'])).toEqual({ ok: true });
+    expect(await writeOrder({ projectPath: root, folder }, plain('a', 'b'))).toEqual({ ok: true });
     expect((await stat(file)).mtime.getTime()).toBe(old.getTime());
-    await writeOrder({ projectPath: root, folder }, ['b', 'a']);
+    await writeOrder({ projectPath: root, folder }, plain('b', 'a'));
     expect((await stat(file)).mtime.getTime()).not.toBe(old.getTime());
   });
 
   it('makes no folder, leaves a link alone and takes no id that is not a plain name', async () => {
     const { root, folder } = await project({ folder: 'docs/ideas' });
-    expect((await writeOrder({ projectPath: root, folder: 'docs/none' }, ['a'])).ok).toBe(false);
+    expect((await writeOrder({ projectPath: root, folder: 'docs/none' }, plain('a'))).ok).toBe(false);
     expect(await names(join(root, 'docs'))).toEqual(['ideas']);
-    expect((await writeOrder({ projectPath: root, folder }, ['../x'])).ok).toBe(false);
-    expect((await writeOrder({ projectPath: root, folder: '../elsewhere' }, ['a'])).ok).toBe(false);
+    expect((await writeOrder({ projectPath: root, folder }, plain('../x'))).ok).toBe(false);
+    expect((await writeOrder({ projectPath: root, folder: '../elsewhere' }, plain('a'))).ok).toBe(false);
     await writeFile(join(root, 'target.md'), 'mine');
     try {
       await symlink(join(root, 'target.md'), join(root, folder, 'ORDER.md'));
     } catch {
       return; // no symlink rights on this machine
     }
-    expect((await writeOrder({ projectPath: root, folder }, ['a'])).ok).toBe(false);
+    expect((await writeOrder({ projectPath: root, folder }, plain('a'))).ok).toBe(false);
     expect(await readFile(join(root, 'target.md'), 'utf8')).toBe('mine');
   });
 });

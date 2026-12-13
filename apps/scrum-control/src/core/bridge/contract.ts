@@ -9,9 +9,9 @@
  * Pure: no imports, no DOM, no Node, so it can be used as it is.
  */
 
-export const BRIDGE_CONTRACT_VERSION = 2;
+export const BRIDGE_CONTRACT_VERSION = 3;
 /** A report of any of these versions is accepted; the fields added later are refused in the older ones. */
-export const BRIDGE_CONTRACTS_ACCEPTED: readonly number[] = [1, 2];
+export const BRIDGE_CONTRACTS_ACCEPTED: readonly number[] = [1, 2, 3];
 
 /** Routes outside the session gate, by bridge key as bearer token. */
 export const BRIDGE_API_PREFIX = "/api/bridge";
@@ -20,6 +20,8 @@ export const BRIDGE_REPORT_PATH = `${BRIDGE_API_PREFIX}/report`;
 export const BRIDGE_IDEAS_PATH = `${BRIDGE_API_PREFIX}/ideas`;
 /** POST `{ id, path }`: the PC wrote the idea into the project's intake. */
 export const BRIDGE_IDEAS_CONFIRM_PATH = `${BRIDGE_API_PREFIX}/ideas/confirm`;
+/** POST `{ project, card }`: the PC wrote the King's answer into the plan's file (version 3). */
+export const BRIDGE_ANSWERS_CONFIRM_PATH = `${BRIDGE_API_PREFIX}/answers/confirm`;
 /** The King's side (session gate): list, create (POST with a name) and revoke (DELETE `<path>/<id>`) the keys. */
 export const BRIDGE_KEYS_PATH = "/api/bridge-keys";
 
@@ -54,10 +56,25 @@ export const BRIDGE_LIMITS = {
   ideaFiles: 50,
   /** Characters of an idea file's summary. */
   summary: 300,
+  /** Plan results of one project (version 3). */
+  plans: 50,
+  planStories: 20,
+  planPhases: 10,
+  /** Assumptions and questions of one plan, each. */
+  planLines: 20,
+  /** Characters of a plan's why, a story's sentence and an assumption. */
+  sentence: 300,
+  phaseText: 600,
+  question: 500,
+  /** Characters of one answer the King gave to a plan's question. */
+  answer: 4000,
 } as const;
 
 export const BRIDGE_RELEASE_VERDICTS = ["yes", "NO", "UNVERIFIED", "unknown"] as const;
 export type BridgeReleaseVerdict = (typeof BRIDGE_RELEASE_VERDICTS)[number];
+/** The columns of the court's idea board (version 3); the first two are where a released idea can stand. */
+export const BRIDGE_IDEA_COLUMNS = ["bereit", "konzept", "offen", "umgesetzt", "abgenommen"] as const;
+export type BridgeIdeaColumn = (typeof BRIDGE_IDEA_COLUMNS)[number];
 export const BRIDGE_CARD_KINDS = ["decide", "do", "look"] as const;
 export type BridgeCardKind = (typeof BRIDGE_CARD_KINDS)[number];
 
@@ -113,6 +130,25 @@ export type BridgeProject = {
   lastRelease?: BridgeLastRelease | null;
   /** Version 2 only. The idea files the project holds; absent means not reported. */
   ideas?: BridgeIdeaFile[];
+  /** Version 3 only. The result of the PC's planning of each card; absent means not reported. */
+  plans?: BridgePlan[];
+};
+
+export type BridgePlanStory = { id: string; title: string; sentence: string };
+export type BridgePlanPhase = { number: number; title: string; text: string };
+/** `card` is the question's own card when the PC made one for it, else null. */
+export type BridgePlanQuestion = { text: string; card: string | null };
+/** What the PC planned for a card: stories, or a concept (then `concept` is the path of its file). */
+export type BridgePlan = {
+  card: string;
+  from: "intake" | "idea";
+  choice: "stories" | "concept";
+  why: string;
+  stories: BridgePlanStory[];
+  phases: BridgePlanPhase[];
+  assumptions: string[];
+  questions: BridgePlanQuestion[];
+  concept: string | null;
 };
 
 export type BridgeReport = { contract: number; projects: BridgeProject[] };
@@ -128,7 +164,7 @@ export type BridgeKeyInfo = { id: string; name: string; createdAt: string; lastR
 export type BridgeKeyList = { keys: BridgeKeyInfo[] };
 export type BridgeKeyCreated = BridgeKeyInfo & { key: string };
 
-export type BridgeRefusal = "no-key" | "bad-key" | "wrong-method" | "too-large" | "invalid-json" | "unknown-contract" | "bad-report" | "rate-limit" | "unwritable" | "bad-confirm" | "unknown-idea" | "not-released";
+export type BridgeRefusal = "no-key" | "bad-key" | "wrong-method" | "too-large" | "invalid-json" | "unknown-contract" | "bad-report" | "rate-limit" | "unwritable" | "bad-confirm" | "unknown-idea" | "not-released" | "unknown-answer";
 
 /**
  * An idea the King released, as the PC fetches it. Only this travels: never the conversation it came from.
@@ -144,15 +180,21 @@ export type BridgeIdea = {
   proposal: boolean;
   /** When the idea was told, ISO 8601. */
   at: string;
-  releasedAt: string;
+  /** The column the card stands in (version 3); absent in an older answer. */
+  column?: "bereit" | "konzept";
+  /** When the idea was released, ISO 8601; null for a card in Konzept (version 3), which is not released yet. */
+  releasedAt: string | null;
   place: number;
 };
 /**
  * `order` is the King's order of each reported project's open ideas, first place first: a court idea by its id (`idee-N`),
  * an idea file by its bare slug, as the project knows it. Absent in an older answer.
+ * `columns` (version 3) has the length of `ids`: the column of each id at the same index; absent in an older answer.
  */
-export type BridgeIdeaOrder = { project: string; ids: string[] };
-export type BridgeIdeaList = { ideas: BridgeIdea[]; order?: BridgeIdeaOrder[] };
+export type BridgeIdeaOrder = { project: string; ids: string[]; columns?: BridgeIdeaColumn[] };
+/** The King's answer to a question of a plan, as the PC fetches it (version 3); `card` is an answer card `A<number>`. */
+export type BridgePlanAnswer = { project: string; idea: string; card: string; text: string };
+export type BridgeIdeaList = { ideas: BridgeIdea[]; order?: BridgeIdeaOrder[]; answers?: BridgePlanAnswer[] };
 /** What the PC sends after writing the idea's file: `path` is where, relative to the repository. */
 export type BridgeIdeaConfirm = { id: string; path: string };
 /** `changed` is false when the idea was confirmed before; the stored path is then the first one. */
@@ -172,6 +214,20 @@ export function checkBridgeConfirm(raw: unknown): BridgeConfirmCheck {
   // Relative to the repository: the court shows it and never opens it, but an absolute or climbing path is a wrong one.
   if (typeof raw.path === "string" && (/^([/\\]|[A-Za-z]:)/.test(raw.path) || raw.path.split(/[/\\]/).includes("..") || raw.path.includes("\0"))) reasons.push("path: relative to the repository, without \"..\" expected");
   return reasons.length === 0 ? { ok: true, confirm: { id: raw.id as string, path: raw.path as string } } : { ok: false, reasons };
+}
+/** What the PC sends after writing the answer into the plan's file. */
+export type BridgeAnswerConfirm = { project: string; card: string };
+export type BridgeAnswerConfirmCheck = { ok: true; confirm: BridgeAnswerConfirm } | { ok: false; reasons: string[] };
+
+export function checkBridgeAnswerConfirm(raw: unknown): BridgeAnswerConfirmCheck {
+  if (!isObject(raw)) return { ok: false, reasons: ["the confirmation is not an object"] };
+  const reasons: string[] = [];
+  for (const k of Object.keys(raw)) if (k !== "project" && k !== "card") reasons.push(`unknown field "${k}"`);
+  for (const name of ["project", "card"] as const) {
+    const v = raw[name];
+    if (typeof v !== "string" || v.trim() === "" || length(v) > BRIDGE_LIMITS.id) reasons.push(`${name}: a text of 1 to ${BRIDGE_LIMITS.id} characters expected`);
+  }
+  return reasons.length === 0 ? { ok: true, confirm: { project: raw.project as string, card: raw.card as string } } : { ok: false, reasons };
 }
 export type BridgeError = { error: BridgeRefusal; reasons?: string[] };
 export type BridgeAccepted = { receivedAt: string; projects: number };
@@ -225,6 +281,7 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
     if (typeof v !== "string" || !BRIDGE_MOMENT.test(v) || Number.isNaN(Date.parse(v))) reasons.push(`${where}: a moment as YYYY-MM-DD or YYYY-MM-DDTHH:MM expected`);
   };
   const v2 = raw.contract >= 2;
+  const v3 = raw.contract >= 3;
   const list = (where: string, v: unknown, max: number, each: (row: Record<string, unknown>, at: string) => void): void => {
     if (!Array.isArray(v)) return void reasons.push(`${where}: a list expected`);
     if (v.length > max) return void reasons.push(`${where}: at most ${max} entries`);
@@ -234,7 +291,7 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
   only("report", raw, ["contract", "projects"]);
   const keys = new Set<string>();
   list("projects", raw.projects, L.projects, (p, at) => {
-    only(at, p, ["key", "name", "sensitive", "stage", "milestone", "sprints", "stories", "cards", "techDebt", "release", "readAt", "intake", ...(v2 ? ["lastRelease", "ideas"] : [])]);
+    only(at, p, ["key", "name", "sensitive", "stage", "milestone", "sprints", "stories", "cards", "techDebt", "release", "readAt", "intake", ...(v2 ? ["lastRelease", "ideas"] : []), ...(v3 ? ["plans"] : [])]);
     if (text(`${at}.key`, p.key, L.id)) {
       // The register is a plain object keyed by this value.
       if (p.key === "__proto__") reasons.push(`${at}.key: "__proto__" is not allowed`);
@@ -300,6 +357,40 @@ export function checkBridgeReport(raw: unknown): BridgeCheck {
         if (f.date !== null) day(`${fat}.date`, f.date);
         ideaStories(`${fat}.stories`, f.stories);
         if (f.intake !== null) text(`${fat}.intake`, f.intake, L.id);
+      });
+    }
+    if (p.plans !== undefined) {
+      list(`${at}.plans`, p.plans, L.plans, (pl, pat) => {
+        only(pat, pl, ["card", "from", "choice", "why", "stories", "phases", "assumptions", "questions", "concept"]);
+        text(`${pat}.card`, pl.card, L.id);
+        if (pl.from !== "intake" && pl.from !== "idea") reasons.push(`${pat}.from: intake or idea expected`);
+        if (pl.choice !== "stories" && pl.choice !== "concept") reasons.push(`${pat}.choice: stories or concept expected`);
+        text(`${pat}.why`, pl.why, L.sentence);
+        list(`${pat}.stories`, pl.stories, L.planStories, (st, sat) => {
+          only(sat, st, ["id", "title", "sentence"]);
+          text(`${sat}.id`, st.id, L.id);
+          text(`${sat}.title`, st.title, L.title);
+          text(`${sat}.sentence`, st.sentence, L.sentence);
+        });
+        list(`${pat}.phases`, pl.phases, L.planPhases, (ph, hat) => {
+          only(hat, ph, ["number", "title", "text"]);
+          if (typeof ph.number !== "number" || !Number.isInteger(ph.number) || ph.number < 1) reasons.push(`${hat}.number: a whole number from 1 expected`);
+          text(`${hat}.title`, ph.title, L.title);
+          text(`${hat}.text`, ph.text, L.phaseText);
+        });
+        const lines = (where: string, v: unknown, each: (s: unknown, sat: string) => void): void => {
+          if (!Array.isArray(v)) return void reasons.push(`${where}: a list expected`);
+          if (v.length > L.planLines) return void reasons.push(`${where}: at most ${L.planLines} entries`);
+          v.forEach((x, i) => each(x, `${where}[${i}]`));
+        };
+        lines(`${pat}.assumptions`, pl.assumptions, (x, xat) => void text(xat, x, L.sentence));
+        lines(`${pat}.questions`, pl.questions, (x, xat) => {
+          if (!isObject(x)) return void reasons.push(`${xat}: an object expected`);
+          only(xat, x, ["text", "card"]);
+          text(`${xat}.text`, x.text, L.question);
+          if (x.card !== null) text(`${xat}.card`, x.card, L.id);
+        });
+        if (pl.concept !== null) text(`${pat}.concept`, pl.concept, L.path);
       });
     }
     if (p.lastRelease !== undefined && p.lastRelease !== null) {

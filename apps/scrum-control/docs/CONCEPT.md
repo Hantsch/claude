@@ -148,7 +148,7 @@ folders.
 
 - **One parser.** The ai-scrum file formats are parsed by
   `plugins/scrum-cockpit/hooks/scan.ts` in this repository, imported by relative path — there is
-  exactly one copy of that parser. The app supplies a Node-fs `Reader`; `configDir` is the
+  exactly one copy of that parser. It also reads the court's `ORDER.md` of the ideas folder and returns each idea's `column` (`Idea.column`). The app supplies a Node-fs `Reader`; `configDir` is the
   Windows root. What the app needs from a format - to read it, or to write a card's answer
   (§11) - is added to scan.ts as a pure function with a test in the mod's suite, never built a
   second time in the app; the mod's own tests (`claude plugin test plugins/scrum-cockpit`) must
@@ -449,7 +449,7 @@ project's window forward. The buttons inside a toast are a Windows feature (toas
 
 - Typing into a session, running a workflow step or a git command, approving permissions,
   starting or stopping sessions or sprints.
-- Changing a project beyond a card's answer (§11), a new intake file for a released idea (§15) and
+- Changing a project beyond a card's answer (§11), a new intake file for a released idea and its `column:` line (§15) and
   the cleanup the owner asks for, which moves history to the bin (§14); writing into Claude Code's state.
 - Starting a program other than VS Code: **Open in VS Code** starts VS Code on a project folder
   (`Code.exe`, else Insiders, else the `vscode://` link; on macOS `/usr/bin/open -b` with VS
@@ -507,6 +507,13 @@ list: the active ones and every project of the repository folders (§3), a proje
   (`withCardAnswer`, `withoutCardAnswer`), which keeps every other byte of the file. Nothing else
   is written: no story, no other file, no commit, no git command. The next workflow command reads
   the answer, acts on it and closes the card.
+- **The court's answer.** When the King answers a plan question at the court (§15), the bridge hands the
+  answer to `answerFromCourt` in the same module, which goes through `answerCard`, so there is still one write
+  path. The card is found by listing the project's asks folder for the id the court named, which must be
+  `A` and digits (never a path from the court); a card that is answered, closed or in `done/` is never
+  rewritten and counts as done. The answer is confirmed to the court once (`POST /api/bridge/answers/confirm`)
+  after the write or after finding the card already answered; an unknown card is not confirmed and Settings
+  names it.
 - **Later** hides a card until the next local midnight. It is the app's own state
   (`inbox.json` in its data dir) and never reaches the project.
 - **Discuss** brings the project's VS Code window forward - or starts VS Code on the project when
@@ -706,7 +713,7 @@ much that frees. Only then does a button remove it.
   the release check names stories it could not read.
 
 This is the only thing the app removes from a project. Besides it the app writes a card's answer
-(§11), a new intake file (§15) and the court's `ORDER.md` (§15). `test/unit/boundaries.test.ts` pins each to its one file.
+(§11), a new intake file (§15) and the court's `ORDER.md` (§15), and the `column:` line of an intake file it wrote (§15). `test/unit/boundaries.test.ts` pins each to its one file.
 
 ## 15. The bridge to the court
 
@@ -738,7 +745,7 @@ in the project's intake folder, the fates `taken` and `dropped` first) is sent f
 ai-scrum knows the intake (its folder holds the README that `/ai-scrum:setup` writes), and left out
 for one that does not. Contract version 2 adds, per intake item, `stories` (id, title, status, sprint,
 `doneOn`; up to 20 per idea, the not-done first) and, per project, `lastRelease` (version, date); still
-no code, no path and no story text beyond id and title. The court accepts versions 1 and 2. A story
+no code, no path and no story text beyond id and title. Contract version 3 adds the court's column of an idea (`konzept` or `bereit`). The court accepts versions 1, 2 and 3. A story
 counts as released when its sprint was done on or before the last release date, judged by the
 contract's `isStoryReleased`; no release script is changed. The project page shows each taken idea
 with its stories and "n of m done". `core/bridge/report.ts` builds the
@@ -778,8 +785,8 @@ later. `main/intake.ts` is the one module that writes it. It creates the file ex
 existing file is never rewritten or touched), only in a folder that already exists and holds
 ai-scrum's README (a project whose ai-scrum does not know the intake gets nothing; the idea stays
 released at court and Settings names the project and the reason), resolved inside the project with
-symlinks followed. It never makes a folder, never commits, never runs git and never changes or
-removes an intake file. An idea whose file exists already is confirmed without a write. A confirmation
+symlinks followed. It never makes a folder, never commits, never runs git and never removes an intake file and
+changes one only as the column rule below says. An idea whose file exists already is confirmed without a write. A confirmation
 that fails is tried again after a growing pause; the court lists the idea again, the file is found and
 nothing is written twice. Each idea is checked field by field before anything is written, and at most
 50 are taken per fetch. There is no toast and no second click: the owner clicked at court. The file
@@ -787,12 +794,24 @@ is an uncommitted change in the project until its next workflow run commits it (
 foreign change to that run); the app shows no label for it. The project page lists the open intake
 items (title, source, date) and the project's tile carries their count.
 
+**The column.** An intake file has an optional `column:` line, `konzept` or `bereit` (absent means
+`bereit`). The court's Konzept ideas are written as `status: open`, `column: konzept`. When the King moves
+such a card to Bereit, `main/intake.ts` `setIntakeColumn` rewrites only that `column:` line, and only of a file
+the app wrote itself: the name `intakeFile` gives for the court id, a plain file (no link), the frontmatter id
+matching, and a source starting `Kingdom,`. Nothing else in the file changes.
+
 **The order of the ideas.** The court's answer also carries `order`: the King's order of each project's open
 ideas (a court idea by its `idee-N` id, an idea file by its bare slug). After the ideas are written,
 `main/intake.ts` `writeOrder` rewrites only `<ideas-path>/ORDER.md` of each ticked project in it: a header that
-says it is the court's, then the ids as a numbered list (`1. <id>`). The folder must exist (never made), a link
+says it is the court's, then the ids as numbered lists under `## Bereit`, `## Konzept` and `## Offen` (numbering runs on across them); an old court's order, without columns, stays one plain list. Ids the court marks umgesetzt or abgenommen are left out. The folder must exist (never made), a link
 or folder named `ORDER.md` is left alone, and a project without an `ideas-path` (`Snapshot.ideasFolder`, null)
 gets nothing. `/roadmap plan` reads the file; ideas it does not name come after, by date.
+
+**Plans and answers.** The report carries the result of a plan the PC ran for the court as `plans` (contract
+version 3). The ideas answer also carries `answers`: the King's answers to plan questions, each for a card id
+of a ticked project. `main/bridge.ts` writes each into its card as §11 says and confirms it with
+`POST /api/bridge/answers/confirm` (project and card id); the realpath check of the asks folder is the one in
+`main/projectFolder.ts`, shared with the intake. A confirmation that fails is retried with the ideas fetch.
 
 **One module.** Only `main/bridge.ts` talks to the court; `test/unit/boundaries.test.ts` pins its
 single request, the three URLs it builds, that only `main/intake.ts` writes an idea (and only after

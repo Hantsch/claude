@@ -230,6 +230,8 @@ export type IntakeItem = {
   stories: IntakeStory[]
   // The court's order, lower first; null without the optional `rank`.
   rank: number | null
+  // Where the card stands; `bereit` without the optional `column` line.
+  column: 'konzept' | 'bereit'
   // The idea's text, the body of the file.
   text: string
 }
@@ -237,6 +239,24 @@ export type IntakeItem = {
 // A story cut from an idea, found as an open story file, a file in `<requirements>/done/` or only
 // its `done/INDEX.md` line (`042` and `42` are the same story). An id found nowhere has status
 // `unknown` and its id as title.
+// One plan result of `<intake>/plans/*.md`, written by the court's /work: what planning a card in Konzept
+// came to, as stories or as a concept with phases. `from` is the file's `source`.
+export type PlanResult = {
+  card: string
+  from: 'intake' | 'idea'
+  path: string
+  choice: 'stories' | 'concept'
+  why: string
+  // The concept's path from the project root; null for `none`.
+  concept: string | null
+  planned: string | null
+  stories: { id: string; title: string; sentence: string }[]
+  phases: { number: number; title: string; text: string }[]
+  assumptions: string[]
+  // `card` is the ask card (`A034`) that carries the question, null without one.
+  questions: { text: string; card: string | null }[]
+}
+
 export type IntakeStory = {
   // The story's own id once found, else as the intake file typed it.
   id: string
@@ -265,6 +285,8 @@ export type Idea = {
   stories: IntakeStory[]
   // The court idea id the note came from (`idee-12`); null without.
   intake: string | null
+  // The section of the idea folder's ORDER.md that names it; null for an idea not named or no file.
+  column: 'bereit' | 'konzept' | 'offen' | null
 }
 
 // One line of the friction file (`friction-path`, default `docs/friction.md`):
@@ -441,6 +463,12 @@ export type Snapshot = {
   // README, the sign that this project's ai-scrum knows the intake.
   intakeFolder: string
   intakeKnown: boolean
+  // The plan results of `<intake>/plans/`, newest `planned` first then card; a malformed file has one
+  // hint line in `plansSkipped`. No folder: both empty.
+  plans: PlanResult[]
+  plansSkipped: string[]
+  // The asks folder from the project root (`docs/asks` by default).
+  asksFolder: string
   // The `ideas-path` folder from the project root; null when the profile has none.
   ideasFolder: string | null
   // The idea files of `ideas-path`, by id; a project without the key has none. A file that could not

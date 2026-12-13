@@ -12,6 +12,8 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **The intake format names a `column` field.** An intake item may carry `column: konzept` (plan it first) or `column: bereit` (build it); an item without it is `bereit`. The bridge writes it from the court's column and is the only one to change it; a typed item may set it by hand. The intake README shows the field. Run `/ai-scrum:setup` to refresh the README.
+
 ## 4.19.0 — 2026-12-12
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->

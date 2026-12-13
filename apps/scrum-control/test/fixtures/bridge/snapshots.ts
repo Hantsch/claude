@@ -148,3 +148,42 @@ export const kingdomSnapshotWithIdeas = (): Snapshot =>
       { id: 'loose-thought', title: 'A loose thought', summary: 'Not taken by any story yet.', date: null, stories: [], intake: null },
     ],
   }) as unknown as Snapshot;
+
+/** The Kingdom's two plan results, with the fields the report must not carry (path, planned, phase) set to markers. */
+export const kingdomSnapshotWithPlans = (): Snapshot =>
+  ({
+    ...kingdomSnapshot(),
+    intakeKnown: true,
+    intake: [],
+    plans: [
+      {
+        card: 'idee-9',
+        from: 'idea',
+        path: SECRET_PATH,
+        choice: 'stories',
+        why: 'Ein Beet ist klein genug für zwei Stories.',
+        concept: null,
+        planned: '2026-12-13T09:00:00.000Z',
+        stories: [
+          { id: '701', title: 'Beet hinter dem Haus', sentence: 'Der König sieht ein Kräuterbeet hinter dem Haus.' },
+          { id: '702', title: 'Kräuter ernten', sentence: 'Die Königin erntet Kräuter für die Küche.' },
+        ],
+        phases: [{ number: 1, title: 'Beet', text: 'Das Beet steht, die Kräuter wachsen.' }],
+        assumptions: ['Das Beet braucht keine Pflege.'],
+        questions: [{ text: 'Welche Kräuter sollen wachsen?', card: 'A3' }],
+      },
+      {
+        card: 'idee-4',
+        from: 'intake',
+        path: SECRET_PATH,
+        choice: 'concept',
+        why: 'Die Vorratsliste braucht erst ein Konzept.',
+        concept: 'docs/concepts/vorratsliste.md',
+        planned: null,
+        stories: [],
+        phases: [],
+        assumptions: [],
+        questions: [],
+      },
+    ],
+  }) as unknown as Snapshot;

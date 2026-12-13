@@ -6,6 +6,10 @@
  * project whose ai-scrum does not know the intake gets nothing), and the file's name comes from
  * the parser's `intakeFile`, which only ever builds `<letters, digits, dashes>.md`.
  *
+ * One change is allowed to such a file afterwards, by `setIntakeColumn`: its `column:` line, so
+ * the card's place at court follows it. Only in a file the app wrote (this id, a `Kingdom,`
+ * source, a plain file, no link), and only that line: `status` and `story`, which the project's
+ * own workflow writes, and every other byte stay as they are.
  *
  * The third write is `writeOrder`: the one file `ORDER.md` in the project's `ideas-path` folder, rewritten
  * whole with the court's order of the ideas and nothing else; the folder must exist, a link is refused.
@@ -16,10 +20,10 @@
  * import: unit-testable in plain Node.
  */
 
-import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
-import { intakeFile, parseIntake, type IntakeIdea } from '../core/scrum/parser.ts';
-import { insideProject } from './cards.ts';
+import { lstat, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { intakeFile, orderText, parseIntake, withIntakeColumn, type IntakeIdea } from '../core/scrum/parser.ts';
+import { projectFolder, within } from './projectFolder.ts';
 
 /** Where an idea goes: the project root and its intake folder from the root (`docs/intake`). */
 export interface IntakeTarget {
@@ -34,27 +38,15 @@ export type IntakeWrite =
 
 const PLAIN_NAME = /^[a-z0-9][a-z0-9-]*\.md$/;
 
-const within = (root: string, path: string): boolean => {
-  const back = relative(root, path);
-  return back !== '' && back !== '..' && !back.startsWith(`..${sep}`) && !isAbsolute(back);
-};
+type FolderRefusal = { ok: false; reason: 'unknown-intake' | 'outside' | 'unwritable'; message: string };
 
-/** Creates the idea's file in the intake folder, or finds it there already. Never overwrites. */
-export async function writeIntakeIdea(target: IntakeTarget, idea: IntakeIdea): Promise<IntakeWrite> {
-  const { name, text } = intakeFile(idea);
-  const outside = (): IntakeWrite => ({ ok: false, reason: 'outside', message: 'The intake folder lies outside the project.' });
-  if (!PLAIN_NAME.test(name)) return outside();
+const outsideIntake = (): FolderRefusal => ({ ok: false, reason: 'outside', message: 'The intake folder lies outside the project.' });
 
-  const lexical = insideProject(target.projectPath, target.folder);
-  if (lexical === null) return outside();
-  let folder: string;
-  try {
-    const root = await realpath(target.projectPath);
-    folder = await realpath(lexical);
-    if (!within(root, folder)) return outside();
-  } catch {
-    return { ok: false, reason: 'unknown-intake', message: 'The intake folder does not exist.' };
-  }
+/** The real intake folder: inside the project with links resolved, and holding ai-scrum's README. */
+async function intakeFolder(target: IntakeTarget): Promise<{ ok: true; folder: string } | FolderRefusal> {
+  const real = await projectFolder(target.projectPath, target.folder);
+  if (!real.ok) return real.reason === 'outside' ? outsideIntake() : { ok: false, reason: 'unknown-intake', message: 'The intake folder does not exist.' };
+  const folder = real.folder;
   let entries: string[];
   try {
     entries = await readdir(folder);
@@ -65,9 +57,19 @@ export async function writeIntakeIdea(target: IntakeTarget, idea: IntakeIdea): P
   if (!entries.some((entry) => entry.toLowerCase() === 'readme.md')) {
     return { ok: false, reason: 'unknown-intake', message: 'Its ai-scrum does not know the intake yet.' };
   }
+  return { ok: true, folder };
+}
+
+/** Creates the idea's file in the intake folder, or finds it there already. Never overwrites. */
+export async function writeIntakeIdea(target: IntakeTarget, idea: IntakeIdea): Promise<IntakeWrite> {
+  const { name, text } = intakeFile(idea);
+  if (!PLAIN_NAME.test(name)) return outsideIntake();
+  const resolved = await intakeFolder(target);
+  if (!resolved.ok) return resolved;
+  const { folder } = resolved;
 
   const file = join(folder, name);
-  if (!within(folder, file) || relative(folder, file) !== name) return outside();
+  if (!within(folder, file) || relative(folder, file) !== name) return outsideIntake();
   try {
     await writeFile(file, text, { encoding: 'utf8', flag: 'wx' });
   } catch (error) {
@@ -86,29 +88,65 @@ export async function writeIntakeIdea(target: IntakeTarget, idea: IntakeIdea): P
   return { ok: true, name, written: true };
 }
 
+export type ColumnWrite =
+  /** `changed` is false when the file is not there or already says this column. */
+  | { ok: true; changed: boolean }
+  | { ok: false; reason: 'unknown-intake' | 'outside' | 'unwritable' | 'foreign'; message: string };
+
+/**
+ * Sets the `column:` line of the intake file the app wrote for this id, and nothing else. A file
+ * the app did not write (another id, a source not from the court, a link or folder) is refused; a
+ * missing file is no error, since the project may have removed it.
+ */
+export async function setIntakeColumn(target: IntakeTarget, id: string, column: 'konzept' | 'bereit'): Promise<ColumnWrite> {
+  if (column !== 'konzept' && column !== 'bereit') return { ok: false, reason: 'unwritable', message: 'Not a column of an intake file.' };
+  const { name } = intakeFile({ id, title: '', text: '', source: '', created: '' });
+  if (!PLAIN_NAME.test(name)) return outsideIntake();
+  const resolved = await intakeFolder(target);
+  if (!resolved.ok) return resolved;
+  const { folder } = resolved;
+  const file = join(folder, name);
+  if (!within(folder, file) || relative(folder, file) !== name) return outsideIntake();
+  const foreign = (why: string): ColumnWrite => ({ ok: false, reason: 'foreign', message: `${name} ${why}; it is left as it is.` });
+
+  // Read right before the write, so the line the project's workflow last wrote is what is kept.
+  let old: string;
+  try {
+    if (!(await lstat(file)).isFile()) return foreign('is a link or folder');
+    old = await readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ok: true, changed: false };
+    return { ok: false, reason: 'unwritable', message: `${name} cannot be read.` };
+  }
+  const found = parseIntake(`${target.folder}/${name}`, old);
+  if (typeof found === 'string' || found.id !== id) return foreign('is not this idea\'s file');
+  if (!found.source.startsWith('Kingdom,')) return foreign('was not written by the court');
+  const next = withIntakeColumn(old, column);
+  if (next === old) return { ok: true, changed: false };
+  try {
+    await writeFile(file, next, 'utf8');
+  } catch (error) {
+    return { ok: false, reason: 'unwritable', message: `${name} could not be written: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  return { ok: true, changed: true };
+}
+
 const ORDER_FILE = 'ORDER.md';
 const ORDER_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/** One id of the order and the court's column for it; null when an older court sent no columns. */
+export type OrderEntry = Parameters<typeof orderText>[0][number];
+const ORDER_COLUMNS: readonly (OrderEntry['column'])[] = ['bereit', 'konzept', 'offen', null];
+
 export type OrderWrite = { ok: true } | { ok: false; reason: 'unknown-folder' | 'outside' | 'unwritable'; message: string };
 
-/** The text of ORDER.md: a header that says whose it is, then the ids as a numbered list. */
-export const orderText = (ids: readonly string[]): string =>
-  `# Order of the ideas\n\nWritten by the court (the Kingdom), do not edit: it is rewritten whenever the King changes the order.\nIdeas not named here come after these, by date.\n\n${ids.map((id, i) => `${i + 1}. ${id}`).join('\n')}\n`;
-
 /** Rewrites ORDER.md in the project's idea folder. Never makes a folder, never touches another file, refuses a link. */
-export async function writeOrder(target: IntakeTarget, ids: readonly string[]): Promise<OrderWrite> {
+export async function writeOrder(target: IntakeTarget, entries: readonly OrderEntry[]): Promise<OrderWrite> {
   const outside = (): OrderWrite => ({ ok: false, reason: 'outside', message: 'The ideas folder lies outside the project.' });
-  if (!ids.every((id) => ORDER_ID.test(id))) return { ok: false, reason: 'unwritable', message: 'An id in the order is not a plain name.' };
-  const lexical = insideProject(target.projectPath, target.folder);
-  if (lexical === null) return outside();
-  let folder: string;
-  try {
-    const root = await realpath(target.projectPath);
-    folder = await realpath(lexical);
-    if (!within(root, folder)) return outside();
-  } catch {
-    return { ok: false, reason: 'unknown-folder', message: 'The ideas folder does not exist.' };
-  }
+  if (!entries.every(({ id, column }) => ORDER_ID.test(id) && ORDER_COLUMNS.includes(column))) return { ok: false, reason: 'unwritable', message: 'An id in the order is not a plain name.' };
+  const real = await projectFolder(target.projectPath, target.folder);
+  if (!real.ok) return real.reason === 'outside' ? outside() : { ok: false, reason: 'unknown-folder', message: 'The ideas folder does not exist.' };
+  const folder = real.folder;
   const file = join(folder, ORDER_FILE);
   try {
     const info = await lstat(file);
@@ -116,7 +154,7 @@ export async function writeOrder(target: IntakeTarget, ids: readonly string[]): 
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { ok: false, reason: 'unwritable', message: `${ORDER_FILE} cannot be read.` };
   }
-  const next = orderText(ids);
+  const next = orderText(entries.map(({ id, column }) => ({ id, column })));
   // Same content: no write, so the file's time and a watcher do not churn.
   if ((await readFile(file, 'utf8').catch(() => null)) === next) return { ok: true };
   try {
