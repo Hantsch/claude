@@ -11,6 +11,10 @@ is empty, so no version ever ships without notes.
 ## Unreleased
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
+
+## 1.8.0 — 2026-12-13
+
+<!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 - scrum-cockpit: the parser knows a card's column: intake items carry `column` (`konzept` or `bereit`), `withIntakeColumn` sets it, and ORDER.md may name `## Bereit`, `## Konzept` and `## Offen` sections that `scan` returns as `Idea.column`.
 - scrum-cockpit: the parser reads the plan results in `<intake>/plans/` as `Snapshot.plans` (`parsePlan`, hints in `plansSkipped`) and gives `asksFolder`.
 
