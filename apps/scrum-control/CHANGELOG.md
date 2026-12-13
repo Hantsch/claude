@@ -11,6 +11,8 @@ section on release.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+## 0.9.0 — 2026-12-13
+
 - **Konzept cards reach the project with their column.** An idea the court holds as a Konzept card is
   written into the intake as `status: open` with `column: konzept`; when the King moves it to Bereit, the
   app rewrites only that `column:` line, and only of an intake file it wrote itself. `ORDER.md` now has the
