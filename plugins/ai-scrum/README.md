@@ -150,10 +150,17 @@ concept ──► roadmap plan ──► story (draft) ──► refine ──�
 ## Who runs what
 
 `/sprint` is not a subagent. It runs in **your session**, the top level, on the model its
-frontmatter sets (Sonnet). It is the only part that asks you anything, and the only one that
-commits. Everything below it is a fresh subagent with `model` set explicitly on the call. The
+frontmatter sets (Sonnet). It is the only part that asks you anything (except in an unattended run, below), and the only
+one that commits. Everything below it is a fresh subagent with `model` set explicitly on the call. The
 build agent is the story's orchestrator: it writes no code itself. Refine is not part of a
 story's build. It is a phase of its own: every story is planned before the first one is built.
+
+`/sprint <id> unattended` asks nobody. Every open question is answered with its option 1, taken as
+an assumption: the card stays open for you with `holds: nothing` and `assumed: 1`, so you see what
+the run assumed and can correct it afterwards. Only a story with a question marked `(critical)` is
+stopped. A question is critical when the answer touches one of five points: it cannot be taken
+back; it spends money; it concerns privacy or security; it concerns the machines the project runs
+on or deploys to; it changes behaviour the users rely on.
 
 ### The agent graph — one sprint, two stories
 

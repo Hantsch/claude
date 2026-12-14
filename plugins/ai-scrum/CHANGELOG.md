@@ -12,6 +12,8 @@ is empty, so no version ever ships without notes.
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
 
+- **`/sprint <id> unattended` takes the recommended answer itself.** The run asks nobody: every open question is answered with its option 1 as an assumption, and the card stays open with `holds: nothing` and `assumed: 1` so you see it afterwards. Only a story with a question marked `(critical)` is stopped; `/refine` marks a question critical when it cannot be taken back, spends money, touches privacy or security, touches the machines the project runs on or deploys to, or changes behaviour the users rely on. Run `/ai-scrum:setup` to get the new `sprint.md` and `refine.md`.
+
 ## 4.20.0 — 2026-12-13
 
 <!-- Add your changes here as '- ...' items. A release is blocked while this section is empty. -->
